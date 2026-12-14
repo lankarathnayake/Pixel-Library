@@ -323,7 +323,7 @@ body.busy #busybar { opacity: 1; }
 .a-status { margin: 4px 0 8px; font-size: 12px; }
 .a-head, .arow {
 	display: grid; align-items: center; gap: 12px; padding: 8px 12px;
-	grid-template-columns: 24px minmax(160px, 1.6fr) 56px 128px 70px minmax(120px, 1.4fr) 150px;
+	grid-template-columns: 24px minmax(160px, 1.6fr) 56px 128px 70px minmax(120px, 1.4fr) 200px;
 }
 .a-head { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--border); }
 .arow { border-bottom: 1px solid #1d1f24; }
@@ -554,3 +554,15 @@ body.busy #busybar { opacity: 1; }
 .v-more summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .v-more[open] summary { margin-bottom: 8px; }
 .v-danger { padding-top: 0; }
+
+/* bound tags (Manage tags) */
+.term button.bind { font-size: 12px; opacity: .45; }
+.term button.bind:hover, .term button.bind.on { opacity: 1; }
+.bind-dialog { display: flex; flex-direction: column; gap: 10px; max-height: 85vh; }
+.bind-list { flex: 1; min-height: 120px; overflow-y: auto; }
+.bind-list h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; color: var(--muted); }
+
+/* Tag Manager: category row */
+.a-cats { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.a-cats .spacer { flex: 1; }
+.a-newcat { display: flex; gap: 8px; }

@@ -47,10 +47,9 @@ require_once __DIR__ . '/common/bootstrap.php';
 	<span class="spacer"></span>
 	<button id="btn-add" class="btn primary" type="button">+ Add files</button>
 	<button id="btn-settings" class="btn" type="button" title="How many files are loaded and shown at once">Display</button>
-	<a class="btn" href="playlists.php">Playlists</a>
-	<a class="btn" href="actors.php">Actors</a>
-	<a class="btn" href="manage.php">Manage tags</a>
-	<a class="btn" href="settings.php">Settings</a>
+	<a class="btn" href="playlists/">Playlists</a>
+	<a class="btn" href="tag-manager/">Tag Manager</a>
+	<a class="btn" href="settings/">Settings</a>
 </header>
 
 <div class="layout">
@@ -87,7 +86,7 @@ require_once __DIR__ . '/common/bootstrap.php';
 		<div class="side-block">
 			<strong class="side-title">Tools</strong>
 			<button id="btn-folders" class="btn small" type="button" title="The folders you added: look for new files in them">Folders / rescan...</button>
-			<a class="btn small" href="duplicates.php" title="Find identical files and files with the same length">Find duplicates</a>
+			<a class="btn small" href="duplicates/" title="Find identical files and files with the same length">Find duplicates</a>
 			<button id="btn-last" class="btn small" type="button" hidden title="Jump to the file you last had open in the viewer">Go to last watched</button>
 			<button id="btn-check" class="btn small" type="button" title="Re-check every file against the disk">Check for missing files</button>
 		</div>

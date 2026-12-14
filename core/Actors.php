@@ -88,7 +88,8 @@ class Actors {
 
 		$stmt = $pdo->prepare(
 			"SELECT t.id, t.name, p.full_name, p.dob, p.rating, p.photo,
-			        (SELECT COUNT(*) FROM media_term x WHERE x.term_id = t.id) AS files
+			        (SELECT COUNT(*) FROM media_term x WHERE x.term_id = t.id) AS files,
+			        (SELECT COUNT(*) FROM term_binding b WHERE b.term_id = t.id) AS bound
 			 $from $whereSql ORDER BY $order LIMIT $limit OFFSET $offset"
 		);
 		$stmt->execute($args);
@@ -105,6 +106,7 @@ class Actors {
 			'rating' => $r['rating'] === null ? null : (int) $r['rating'],
 			'photo' => $r['photo'],
 			'files' => (int) $r['files'],
+			'bound' => (int) $r['bound'],
 			'lists' => $lists[(int) $r['id']] ?? [],
 		], $rows);
 

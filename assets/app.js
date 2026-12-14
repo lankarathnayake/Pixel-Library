@@ -67,7 +67,7 @@
 		const box = $('facets');
 		box.replaceChildren();
 		if (!state.categories.length) {
-			box.append(el('p', { className: 'muted small pad' }, 'No categories yet. Create one under "Manage tags".'));
+			box.append(el('p', { className: 'muted small pad' }, 'No categories yet. Create one in the Tag Manager.'));
 			return;
 		}
 		for (const cat of state.categories) {
@@ -1162,7 +1162,7 @@
 		const chip = (t) => {
 			const info = termById.get(t.id) || {};
 			return el('span', { className: 'chip' + (info.photo ? ' has-face' : '') },
-				el('a', { className: 'chip-link', href: 'actors.php?cat=' + t.category_id + '&open=' + t.id, title: 'Open the profile' },
+				el('a', { className: 'chip-link', href: 'tag-manager/?cat=' + t.category_id + '&open=' + t.id, title: 'Open the profile' },
 					info.photo ? faceEl(t.id, t.name, info.photo, info.full_name, 26) : null, t.name),
 				el('button', {
 					type: 'button', title: 'Remove', onclick: async () => {
@@ -1281,7 +1281,7 @@
 			head,
 			el('div', { className: 'v-body' },
 				...sections,
-				...(state.categories.length ? [] : [el('p', { className: 'muted small' }, 'Create categories under "Manage tags" to start labelling.')])),
+				...(state.categories.length ? [] : [el('p', { className: 'muted small' }, 'Create categories in the Tag Manager to start labelling.')])),
 			foot);
 
 		if (state.focusCat !== null) {

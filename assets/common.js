@@ -200,5 +200,61 @@
 		},
 	};
 
-	window.BA = { api, el, toast, formatSize, formatDuration, debounce, withLoading, faceEl, photoUrl, player };
+	// ---- bound tags: the dialog used by the Tag Manager ----
+	/** Pick the terms that come along with `term`. `categories` is the tree from api/taxonomy.php; `onSaved` reloads the page's list. */
+	function openBind(categories, term, onSaved) {
+		const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+		const plural = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
+		const allTerms = categories.flatMap((c) => c.terms);
+		const picked = new Set(term.bound);
+		const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+		const onKey = (e) => { if (e.key === 'Escape') close(); };
+		const list = el('div', { className: 'dialog-scroll bind-list' });
+		const search = el('input', { type: 'search', placeholder: 'Search tags...', autocomplete: 'off', oninput: () => draw() });
+		const chosen = el('p', { className: 'small merge-summary' });
+
+		function summarize() {
+			const names = allTerms.filter((t) => picked.has(t.id)).map((t) => t.name);
+			chosen.textContent = names.length ? 'Adding "' + term.name + '" also adds: ' + names.join(', ') : 'Nothing bound to "' + term.name + '".';
+		}
+
+		function draw() {
+			const q = search.value.trim().toLowerCase();
+			list.replaceChildren(...categories.map((c) => {
+				const terms = c.terms.filter((t) => t.id !== term.id && t.name.toLowerCase().includes(q)).sort(byName);
+				if (!terms.length) return null;
+				return el('div', {}, el('h4', {}, c.name), ...terms.map((t) => el('label', { className: 'merge-opt' },
+					el('input', { type: 'checkbox', checked: picked.has(t.id), onchange: (e) => { e.target.checked ? picked.add(t.id) : picked.delete(t.id); summarize(); } }),
+					el('span', { className: 'merge-name' }, t.name))));
+			}).filter(Boolean));
+		}
+
+		const save = el('button', {
+			className: 'btn primary', type: 'button',
+			onclick: (e) => withLoading(e.currentTarget, async () => {
+				try {
+					const r = await api('api/taxonomy.php', { action: 'term_bind', id: term.id, bound_ids: [...picked] });
+					close();
+					await onSaved();
+					toast('Saved.' + (r.files ? ' Added the bound tags to ' + plural(r.files, 'file') + ' that already had "' + term.name + '".' : ''));
+				} catch (err) { toast(err.message, true); }
+			}),
+		}, 'Save');
+
+		const overlay = el('div', { className: 'modal picker', onclick: (e) => { if (e.target === overlay) close(); } },
+			el('div', { className: 'dialog merge-dialog bind-dialog' },
+				el('div', { className: 'dialog-head' }, el('h2', {}, 'Tags bound to "' + term.name + '"'), el('button', { className: 'close-x', type: 'button', 'aria-label': 'Close', onclick: close }, '×')),
+				el('p', { className: 'hint' }, 'Ticked tags are added automatically whenever "' + term.name + '" is added to a file.'
+					+ (term.count ? ' Saving also adds them to the ' + plural(term.count, 'file') + ' that already ' + (term.count === 1 ? 'has' : 'have') + ' it.' : '')
+					+ ' Removing "' + term.name + '" from a file removes them too.'),
+				search, list, chosen,
+				el('div', { className: 'dialog-foot' }, el('button', { className: 'btn', type: 'button', onclick: close }, 'Cancel'), save)));
+		document.body.append(overlay);
+		document.addEventListener('keydown', onKey);
+		draw();
+		summarize();
+		search.focus();
+	}
+
+	window.BA = { api, el, toast, formatSize, formatDuration, debounce, withLoading, faceEl, photoUrl, player, openBind };
 })();
