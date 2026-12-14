@@ -1,10 +1,12 @@
-/* Actors page: search / sort / create / delete actors, star ratings, profiles, custom fields and talent lists. */
+/* Tag Manager: categories and their terms. Search / sort / create / delete / move / merge / bind terms, plus the optional
+   profile of each (photo, star rating, custom fields, talent lists). */
 (function () {
 	'use strict';
 
-	const { api, el, toast, debounce, withLoading } = BA;
+	const { api, el, toast, debounce, withLoading, openBind } = BA;
 	const $ = (id) => document.getElementById(id);
 	const API = 'api/actors.php';
+	const TAX = 'api/taxonomy.php';
 	const PAGE = 60;
 
 	const state = {
@@ -65,7 +67,8 @@
 		const m = await api(API + '?meta=1');
 		state.meta = m;
 		const params = new URLSearchParams(location.search);
-		state.cat = Number(params.get('cat')) || m.default_category || 0;
+		const wanted = Number(params.get('cat'));
+		state.cat = m.categories.some((c) => c.id === wanted) ? wanted : (m.default_category || (m.categories[0] || {}).id || 0);
 		fillSelects();
 	}
 
@@ -73,6 +76,10 @@
 		const cats = $('a-cat');
 		cats.replaceChildren(...state.meta.categories.map((c) => el('option', { value: c.id }, c.name)));
 		cats.value = String(state.cat);
+		const others = state.meta.categories.filter((c) => c.id !== state.cat);
+		$('a-bulk-cat').replaceChildren(...(others.length ? others.map((c) => el('option', { value: c.id }, 'Move to ' + c.name)) : [el('option', { value: 0 }, '(no other category)')]));
+		$('a-bulk-move').disabled = !others.length;
+		for (const id of ['c-rename', 'c-delete', 'a-new']) $(id).disabled = !state.cat;
 		const listOpts = (first) => [el('option', { value: 0 }, first), ...state.meta.lists.map((l) => el('option', { value: l.id }, l.name + ' (' + l.members + ')'))];
 		const cur = $('a-list').value;
 		$('a-list').replaceChildren(...listOpts('Any list'));
@@ -86,6 +93,7 @@
 	async function load(reset, keepSelection) {
 		const req = ++state.req;
 		if (reset && !keepSelection) { state.selected.clear(); }
+		if (!state.cat) { state.rows = []; state.total = 0; state.hasMore = false; render(); return; }
 		try {
 			const d = await api(API + '?' + query(reset ? 0 : state.rows.length));
 			if (req !== state.req) return;
@@ -105,9 +113,26 @@
 			+ (state.rows.length < state.total ? '  ·  showing ' + state.rows.length.toLocaleString() : '');
 		$('a-more').hidden = !state.hasMore;
 		if (!state.rows.length) {
-			box.append(el('div', { className: 'empty' }, el('p', {}, filtered ? 'Nothing matches.' : 'No entries yet - add one above.')));
+			box.append(el('div', { className: 'empty' }, el('p', {}, !state.cat ? 'No categories yet - add one above.' : filtered ? 'Nothing matches.' : 'No entries yet - add one above.')));
 		}
 		updateBulk();
+	}
+
+	/** The row's "bind tags" button. The tag tree is fetched on click, so it is always current. */
+	function bindButton(r) {
+		const label = (n) => (n ? '🔗 ' + n : '🔗');
+		const btn = el('button', {
+			className: 'btn small a-bind', type: 'button', title: 'Bind tags: add others automatically with this one',
+			onclick: () => withLoading(btn, async () => {
+				try {
+					const { categories } = await api('api/taxonomy.php');
+					const term = categories.flatMap((c) => c.terms).find((t) => t.id === r.id);
+					if (!term) return toast('That entry no longer exists.', true);
+					openBind(categories, term, () => load(true, true));
+				} catch (e) { toast(e.message, true); }
+			}),
+		}, label(r.bound));
+		return btn;
 	}
 
 	function rowEl(r) {
@@ -125,6 +150,7 @@
 			el('a', { className: 'a-files', href: 'index.php?term=' + r.id, title: 'Show these files in the library' }, r.files.toLocaleString()),
 			el('div', { className: 'chip-list small' }, r.lists.map((l) => el('span', { className: 'chip static' }, l.name))),
 			el('div', { className: 'a-actions' },
+				bindButton(r),
 				el('button', { className: 'btn small', type: 'button', onclick: () => openProfile(r.id) }, 'Open'),
 				el('button', { className: 'btn small danger', type: 'button', onclick: () => deleteActors([r]) }, 'Delete')));
 	}
@@ -184,6 +210,8 @@
 		const n = state.selected.size;
 		$('a-bulk').hidden = n === 0;
 		$('a-bulk-count').textContent = n + ' selected';
+		$('a-bulk-merge').disabled = n < 2;
+		$('a-bulk-merge').title = n < 2 ? 'Tick at least two to merge them' : 'Combine the ticked entries into one';
 	}
 
 	async function bulkList(add, btn) {
@@ -196,6 +224,120 @@
 				await Promise.all([load(true, true), loadMetaOnly()]);
 			} catch (err) { toast(err.message, true); }
 		});
+	}
+
+	// ---------------------------------------------------------------- categories
+
+	async function showCategory(id) {
+		state.cat = id;
+		history.replaceState(null, '', 'tag-manager/' + (id ? '?cat=' + id : ''));
+		fillSelects();
+		await load(true);
+	}
+
+	async function addCategory(e) {
+		e.preventDefault();
+		const name = $('c-name').value.trim();
+		if (!name) return;
+		try {
+			const r = await api(TAX, { action: 'category_add', name });
+			$('c-name').value = '';
+			state.meta = await api(API + '?meta=1');
+			await showCategory(r.id);
+			toast('Category "' + name + '" created.');
+		} catch (err) { toast(err.message, true); }
+	}
+
+	const currentCategory = () => state.meta.categories.find((c) => c.id === state.cat);
+
+	async function renameCategory() {
+		const cat = currentCategory();
+		const name = prompt('Rename category "' + cat.name + '" to:', cat.name);
+		if (name === null || !name.trim() || name.trim() === cat.name) return;
+		try {
+			await api(TAX, { action: 'category_rename', id: cat.id, name });
+			await loadMetaOnly();
+			render();
+		} catch (err) { toast(err.message, true); }
+	}
+
+	async function deleteCategory() {
+		const cat = currentCategory();
+		try {
+			const tree = (await api(TAX)).categories;
+			const n = ((tree.find((c) => c.id === cat.id) || {}).terms || []).length;
+			if (!confirm('Delete the category "' + cat.name + '"' + (n ? ' and its ' + n + (n === 1 ? ' entry' : ' entries') : '')
+				+ '?\n\nAll of those labels (and their profiles) are removed from your files. The files themselves are not touched. This cannot be undone.')) return;
+			await api(TAX, { action: 'category_delete', id: cat.id });
+			state.meta = await api(API + '?meta=1');
+			await showCategory(state.meta.default_category || (state.meta.categories[0] || {}).id || 0);
+			toast('Deleted "' + cat.name + '".');
+		} catch (err) { toast(err.message, true); }
+	}
+
+	// ---------------------------------------------------------------- move / merge
+
+	const ticked = () => state.rows.filter((r) => state.selected.has(r.id));
+	const quoted = (list) => list.map((n) => '"' + n + '"').join(', ');
+	const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
+
+	async function moveTicked(merge) {
+		const dest = state.meta.categories.find((c) => c.id === Number($('a-bulk-cat').value));
+		if (!dest) return;
+		try {
+			const r = await api(TAX, { action: 'term_move', ids: [...state.selected], category_id: dest.id, merge_conflicts: merge });
+			await Promise.all([load(true), loadMetaOnly()]);
+			const parts = [];
+			if (r.moved) parts.push('Moved ' + plural(r.moved, 'entry', 'entries') + ' to "' + dest.name + '"');
+			if (r.merged) parts.push((r.moved ? 'merged ' : 'Merged ') + plural(r.merged, 'entry', 'entries') + ' into what was already in "' + dest.name + '"');
+			toast(parts.join(' and ') + '.');
+		} catch (e) {
+			if (!merge && e.data && e.data.conflicts) { // the same name is already there: offer to merge
+				if (confirm('Already in "' + dest.name + '": ' + quoted(e.data.conflicts) + '.\n\nMerge into the existing ' + (e.data.conflicts.length === 1 ? 'one' : 'ones') + ' (their files are combined) and move the rest?')) await moveTicked(true);
+				return;
+			}
+			toast(e.message, true);
+		}
+	}
+
+	function openMerge() {
+		const terms = ticked();
+		if (terms.length < 2) return;
+		let keep = [...terms].sort((a, b) => b.files - a.files)[0].id;
+		const summary = el('p', { className: 'muted small merge-summary' });
+		const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+		const onKey = (e) => { if (e.key === 'Escape') close(); };
+		const refresh = () => {
+			const kept = terms.find((t) => t.id === keep).name;
+			const others = terms.filter((t) => t.id !== keep);
+			summary.textContent = quoted(others.map((t) => t.name)) + (others.length === 1 ? ' is' : ' are') + ' merged into "' + kept + '" and then removed. Their files get "' + kept
+				+ '". Profile details, photo, custom fields and lists are combined ("' + kept + '" wins where both have a value). Your files are not touched.';
+		};
+		const go = el('button', {
+			className: 'btn primary', type: 'button',
+			onclick: (e) => withLoading(e.currentTarget, async () => {
+				try {
+					const kept = terms.find((t) => t.id === keep).name;
+					const r = await api(TAX, { action: 'term_merge', target_id: keep, source_ids: terms.filter((t) => t.id !== keep).map((t) => t.id) });
+					close();
+					await Promise.all([load(true), loadMetaOnly()]);
+					toast('Merged ' + plural(r.merged, 'entry', 'entries') + ' into "' + kept + '"' + (r.files_gained ? ' (' + plural(r.files_gained, 'file') + ' gained it)' : '') + '.');
+				} catch (err) { toast(err.message, true); }
+			}),
+		}, 'Merge');
+		const overlay = el('div', { className: 'modal picker', onclick: (e) => { if (e.target === overlay) close(); } },
+			el('div', { className: 'dialog merge-dialog' },
+				el('div', { className: 'dialog-head' }, el('h2', {}, 'Merge ' + terms.length + ' into one'), el('button', { className: 'close-x', type: 'button', 'aria-label': 'Close', onclick: close }, '×')),
+				el('p', { className: 'hint' }, 'Which one should stay? Its name is the one you keep.'),
+				el('div', { className: 'merge-options' }, ...terms.map((t) => el('label', { className: 'merge-opt' },
+					el('input', { type: 'radio', name: 'keep', checked: t.id === keep, onchange: () => { keep = t.id; refresh(); } }),
+					el('span', { className: 'merge-name' }, t.name),
+					el('span', { className: 'muted small' }, plural(t.files, 'file'))))),
+				summary,
+				el('div', { className: 'dialog-foot' }, el('button', { className: 'btn', type: 'button', onclick: close }, 'Cancel'), go)));
+		document.body.append(overlay);
+		document.addEventListener('keydown', onKey);
+		refresh();
 	}
 
 	// ---------------------------------------------------------------- profile dialog
@@ -329,7 +471,7 @@
 		$('m-title').textContent = fields ? 'Custom fields' : 'Talent lists';
 		$('m-hint').textContent = fields
 			? 'A field you add here appears on every profile (e.g. Nationality, Height, Agency). Deleting a field deletes what was typed into it.'
-			: 'Named collections of actors, e.g. "Favourites" or "To watch". An actor can be on several. Deleting a list does not delete the actors.';
+			: 'Named collections, e.g. "Favourites" or "To watch". One entry can be on several. Deleting a list does not delete the entries.';
 		$('m-name').placeholder = fields ? 'New field name...' : 'New list name...';
 		$('m-long-wrap').hidden = !fields;
 		renderMgr();
@@ -342,7 +484,7 @@
 		const items = fields ? state.meta.fields : state.meta.lists;
 		$('m-list').replaceChildren(...(items.length ? items.map((it) => el('div', { className: 'm-row' },
 			el('span', { className: 'm-name' }, it.name),
-			el('span', { className: 'muted small' }, fields ? (it.is_long ? 'multi-line' : 'single line') : it.members + (it.members === 1 ? ' actor' : ' actors')),
+			el('span', { className: 'muted small' }, fields ? (it.is_long ? 'multi-line' : 'single line') : it.members + (it.members === 1 ? ' entry' : ' entries')),
 			el('button', { className: 'btn small', type: 'button', onclick: () => renameMgr(it) }, 'Rename'),
 			el('button', { className: 'btn small danger', type: 'button', onclick: () => deleteMgr(it) }, 'Delete'))) : [el('p', { className: 'muted small' }, 'None yet.')]));
 	}
@@ -358,7 +500,7 @@
 
 	async function deleteMgr(it) {
 		const fields = state.mgr === 'fields';
-		if (!confirm('Delete ' + (fields ? 'the field' : 'the list') + ' "' + it.name + '"?' + (fields ? '\n\nEverything typed into it is deleted.' : '\n\nThe actors on it are not deleted.'))) return;
+		if (!confirm('Delete ' + (fields ? 'the field' : 'the list') + ' "' + it.name + '"?' + (fields ? '\n\nEverything typed into it is deleted.' : '\n\nThe entries on it are not deleted.'))) return;
 		try {
 			await api(API, { action: fields ? 'field_delete' : 'list_delete', id: it.id });
 			await loadMetaOnly(); renderMgr(); load(true);
@@ -381,7 +523,12 @@
 
 	async function init() {
 		$('a-q').addEventListener('input', debounce((e) => { state.q = e.target.value.trim(); load(true); }, 250));
-		$('a-cat').addEventListener('change', (e) => { state.cat = Number(e.target.value); load(true); });
+		$('a-cat').addEventListener('change', (e) => showCategory(Number(e.target.value)));
+		$('c-form').addEventListener('submit', addCategory);
+		$('c-rename').addEventListener('click', renameCategory);
+		$('c-delete').addEventListener('click', deleteCategory);
+		$('a-bulk-move').addEventListener('click', () => withLoading($('a-bulk-move'), () => moveTicked(false)));
+		$('a-bulk-merge').addEventListener('click', openMerge);
 		$('a-sort').addEventListener('change', (e) => { state.sort = e.target.value; load(true); });
 		$('a-min').addEventListener('change', (e) => { state.min = Number(e.target.value); load(true); });
 		$('a-list').addEventListener('change', (e) => { state.list = Number(e.target.value); load(true); });

@@ -1026,6 +1026,61 @@ echo "Moving terms between categories, merging terms\n";
 	check(throwsApi(fn() => Taxonomy::mergeTerms(999999, [$x1]), 404) && throwsApi(fn() => Taxonomy::mergeTerms($x1, [999999]), 404), 'an unknown term -> 404');
 	check($catOf($x1) === $cA && $links($x1) === [$m1, $m2, $m3, $m4], 'a refused merge changed nothing');
 }
+// ---- bound terms ----
+echo "Bound terms\n";
+{
+	$cat = Taxonomy::addCategory('Bind test');
+	$t = fn($n) => Taxonomy::ensureTerm($cat, $n);
+	[$beach, $outdoor, $daylight, $park, $solo] = [$t('bt-beach'), $t('bt-outdoor'), $t('bt-daylight'), $t('bt-park'), $t('bt-solo')];
+	foreach (['b1', 'b2', 'b3'] as $n) {
+		file_put_contents("$root/$n.png", $png);
+	}
+	Library::add(["$root/b1.png", "$root/b2.png", "$root/b3.png"], [], false);
+	$id = fn($n) => (int) Db::pdo()->query('SELECT id FROM media WHERE name = ' . Db::pdo()->quote("$n.png"))->fetchColumn();
+	[$m1, $m2, $m3] = [$id('b1'), $id('b2'), $id('b3')];
+	$on = function (int $m) {
+		$ids = array_column(Taxonomy::forMedia([$m])[$m] ?? [], 'id');
+		sort($ids);
+		return $ids;
+	};
+	$set = function (int ...$ids) {
+		sort($ids);
+		return $ids;
+	};
+
+	Taxonomy::assign([$m1], [$beach]);
+	Taxonomy::setBindings($outdoor, [$daylight]);
+	$r = Taxonomy::setBindings($beach, [$outdoor, $beach, 999999]);
+	check($r['files'] === 1 && $on($m1) === $set($beach, $outdoor, $daylight), 'binding adds the bound terms (and their chain) to files that already have the term');
+	check(Taxonomy::bindings()[$beach] === [$outdoor], 'a term cannot be bound to itself or to one that does not exist');
+	Taxonomy::assign([$m2], [$beach]);
+	check($on($m2) === $set($beach, $outdoor, $daylight), 'adding the term adds the bound ones');
+
+	Taxonomy::setBindings($park, [$outdoor]);
+	Taxonomy::assign([$m2], [$park, $solo]);
+	Taxonomy::assign([$m3], [$outdoor]);
+	Taxonomy::unassign([$m1, $m2, $m3], [$beach]);
+	check($on($m1) === [], 'removing the term removes the bound ones');
+	check($on($m2) === $set($park, $outdoor, $daylight, $solo), 'a bound term another tag still needs stays');
+	check($on($m3) === $set($outdoor, $daylight), 'a file that never had the term is left alone');
+
+	Taxonomy::setBindings($beach, [$outdoor]);
+	Taxonomy::setBindings($outdoor, [$beach]);
+	Taxonomy::assign([$m1], [$beach]);
+	Taxonomy::unassign([$m1], [$beach]);
+	check($on($m1) === [], 'terms bound to each other do not loop');
+
+	Taxonomy::setBindings($outdoor, []);
+	Taxonomy::setBindings($solo, [$daylight]);
+	Taxonomy::assign([$m3], [$beach]);
+	Taxonomy::mergeTerms($park, [$beach]);
+	check((Taxonomy::bindings()[$park] ?? []) === [$outdoor] && !isset(Taxonomy::bindings()[$beach]), 'merging keeps the bindings on the surviving term');
+	Taxonomy::deleteTerm($outdoor);
+	check(!isset(Taxonomy::bindings()[$park]), 'deleting a term removes its bindings');
+	Taxonomy::deleteCategory($cat);
+	check(Taxonomy::bindings() === [], 'deleting a category removes its bindings');
+}
+
 // ---- cleanup ----
 rrmdir($root);
 rrmdir(PLAYLIST_DIR);

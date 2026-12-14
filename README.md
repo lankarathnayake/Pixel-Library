@@ -18,10 +18,10 @@ browse, search and filter it.
 - **Video length filter, Playlists, Rescan folders, Duplicate finder** - see the sections of the same names below.
 - **Settings** (top bar): choose which file formats are registered (add the ones you are missing, remove the ones you do not need), and
   set the video player's master controls (volume, speed, autoplay, play-next). The file you last watched stays highlighted in the grid.
-- **Actors page** (`actors.php`, "Actors" in the top bar): a page to search, sort, create and delete actors, with a profile for
+- **Tag Manager** (`tag-manager/`, in the top bar): a page to search, sort, create and delete actors, with a profile for
   each - see "Actors" below.
 - **Categories and terms.** Make any categories you like (starter: *Tags*, *Actors*). Each holds terms
-  ("beach", "Jane Doe"). New terms are created on the fly when you type them. On **Manage tags** you can also **move** terms to
+  ("beach", "Jane Doe"). New terms are created on the fly when you type them. On **Tag Manager** you can also **move** terms to
   another category and **merge** several into one - see "Moving and merging terms" below.
 - **Faceted filtering** in the sidebar: several terms in the same category = OR, across categories = AND.
   Plus *Untagged only* (great for working through a fresh import) and *Missing files only*.
@@ -161,7 +161,7 @@ any setting. Already have ffmpeg? Put it on your PATH, or set `FFMPEG_PATH` / `F
 
 ## Actors (profiles, ratings, photos, custom fields, talent lists)
 
-An actor is an entry (tag) of the **Actors** category; the Actors page adds everything else. The category picker at the top
+An actor is an entry (tag) of the **Actors** category; the Tag Manager adds everything else. The category picker at the top
 also lets you use the same page for any other category (Studios, ...).
 
 - **The list:** search (name, full name, notes and custom fields), sort (name, rating, files, age, newest), filter by minimum
@@ -175,7 +175,7 @@ also lets you use the same page for any other category (Studios, ...).
   upload replaces (and deletes) the old one; deleting the actor deletes the photo. No photo = a coloured initial.
 - **Photos beside names:** wherever the library shows an actor (the sidebar filter and the tag/actor chips in the viewer's
   side panel), an actor *with* a photo gets a small round photo next to the name. Hovering the photo enlarges it in a card
-  with the name and full name (also on the Actors page). Actors without a photo just show their name.
+  with the name and full name (also in the Tag Manager). Actors without a photo just show their name.
 - **Custom fields:** define text fields once ("Nationality", "Height", ...; single or multi-line) and every profile gets them.
 - **Talent lists:** named collections ("Favourites", "To watch"); an actor can be on several. Filtering the library with
   `index.php?list=ID` shows everyone on a list's files.
@@ -183,9 +183,9 @@ also lets you use the same page for any other category (Studios, ...).
   files themselves are never touched.
 - Tables added by `db/migrations/003-actor-profiles.mysql.sql` and `004-actor-photo.mysql.sql` (fresh installs already have them).
 
-## Moving and merging terms (Manage tags)
+## Moving and merging terms (Tag Manager)
 
-Put a tag in the wrong category, or ended up with two terms for the same thing ("Jane" and "Jane Doe")? On **Manage tags**,
+Put a tag in the wrong category, or ended up with two terms for the same thing ("Jane" and "Jane Doe")? On **Tag Manager**,
 **tick** terms (the box on each one, or click its name) in a category. A toolbar appears:
 
 - **Move to...** another category, then **Move**. The term keeps its files, and for an actor its profile, photo, custom fields and talent
@@ -197,6 +197,15 @@ Put a tag in the wrong category, or ended up with two terms for the same thing (
   together, custom fields and list memberships it lacked are taken over, and an unused photo file is deleted. To merge terms that
   are in different categories, move them into one category first.
 - Your files are never touched, and nothing is added to or removed from the library by either action.
+## Bound tags
+
+In the **Tag Manager**, click the link icon on a term to bind other terms to it (from any category). Adding that term to a file
+then adds the bound ones too; for example *Beach* can bring *Outdoor* and *Summer*.
+
+- Saving a binding also adds the bound terms to files that already have the main one.
+- Removing the main term from a file removes its bound terms, unless another term on that file is bound to them as well.
+- Chains are followed (*Beach* > *Outdoor* > *Daylight*). Unbinding leaves the tags files already have.
+
 ## Video player controls and "last watched"
 
 The viewer plays videos with your browser's own player; **Settings -> Video player** puts master controls over it. They are kept in
@@ -217,7 +226,7 @@ brings you back to it, even in a huge list. Nothing about this is stored: it onl
 (The player itself is the browser's: which formats *play* still depends on its codecs. For the rest use "Play in PotPlayer / VLC".)
 ## Settings: file formats
 
-**Settings** (top bar, `settings.php`) controls which file extensions the app registers, so you are not limited to my list:
+**Settings** (top bar, `settings/`) controls which file extensions the app registers, so you are not limited to my list:
 
 - **Videos** and **Images** are listed with the number of library files that use each format.
 - **Add a format:** type the extension without the dot (`mpg`), pick Video or Image, and optionally the MIME type (what the file is
@@ -243,7 +252,7 @@ is known match - lengths are read when previews are generated. The sort menu has
 ## Playlists (VLC / PotPlayer)
 
 Tick files in the library -> **Add to playlist** in the bar at the top of the grid (choose a playlist or "New playlist...");
-the viewer's side panel has the same for one file. The **Playlists** page (`playlists.php`) lists them, and for one playlist you
+the viewer's side panel has the same for one file. The **Playlists** page (`playlists/`) lists them, and for one playlist you
 can drag / use the arrows to reorder, remove entries (the file stays in the library), sort (name, length, shuffle), rename, delete.
 
 - **Download .m3u8** - a standard playlist (`#EXTM3U`, length + title + full path per file). Double-click it and Windows opens
@@ -270,7 +279,7 @@ can be toggled. It also suggests folders that already hold most of your files bu
 
 ## Duplicates
 
-`duplicates.php` (sidebar Tools -> "Find duplicates"):
+`duplicates/` (sidebar Tools -> "Find duplicates"):
 
 - **Identical files** = same size *and* same fingerprint (SHA-1 of the size plus 1 MB from the start, middle and end; whole file
   when it is 3 MB or less). Only files that share a size are read at all, so scanning a big library is quick. "Scan" works in
@@ -338,7 +347,7 @@ panel. This deletes the real file from your computer - it does **not** go to the
   thumbnails.
 
 ```
-index.php / manage.php     pages          assets/   CSS + JS (no framework, no build step)
+index.php / tag-manager/   pages          assets/   CSS + JS (no framework, no build step)
 api/                       JSON endpoints core/     PHP classes (all SQL lives here)
 file.php  thumb.php        streaming      db/       schemas (sqlite + mysql) and migrations
 common/                    bootstrap      tests/    backend tests

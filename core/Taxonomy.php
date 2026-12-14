@@ -31,9 +31,10 @@ class Taxonomy {
 			 ORDER BY t.name'
 		)->fetchAll();
 
+		$bound = self::bindings();
 		$byCat = [];
 		foreach ($terms as $t) {
-			$byCat[(int) $t['category_id']][] = ['id' => (int) $t['id'], 'name' => $t['name'], 'count' => (int) $t['cnt'], 'photo' => $t['photo'], 'full_name' => $t['full_name']];
+			$byCat[(int) $t['category_id']][] = ['id' => (int) $t['id'], 'name' => $t['name'], 'count' => (int) $t['cnt'], 'photo' => $t['photo'], 'full_name' => $t['full_name'], 'bound' => $bound[(int) $t['id']] ?? []];
 		}
 		$out = [];
 		foreach ($cats as $c) {
@@ -77,7 +78,9 @@ class Taxonomy {
 		try {
 			$ids = $pdo->prepare('SELECT id FROM term WHERE category_id = ?');
 			$ids->execute([$id]);
-			Actors::forgetTerms($ids->fetchAll(PDO::FETCH_COLUMN));
+			$termIds = $ids->fetchAll(PDO::FETCH_COLUMN);
+			Actors::forgetTerms($termIds);
+			self::forgetBindings($termIds);
 			$pdo->prepare('DELETE FROM media_term WHERE term_id IN (SELECT id FROM term WHERE category_id = ?)')->execute([$id]);
 			$pdo->prepare('DELETE FROM term WHERE category_id = ?')->execute([$id]);
 			$pdo->prepare('DELETE FROM category WHERE id = ?')->execute([$id]);
@@ -135,6 +138,7 @@ class Taxonomy {
 		try {
 			$pdo->prepare('DELETE FROM media_term WHERE term_id = ?')->execute([$id]);
 			Actors::forgetTerms([$id]); // profile, custom field values, list membership
+			self::forgetBindings([$id]);
 			$pdo->prepare('DELETE FROM term WHERE id = ?')->execute([$id]);
 			$pdo->commit();
 		} catch (Throwable $e) {
@@ -200,6 +204,7 @@ class Taxonomy {
 		$moved = 0;
 		$merged = 0;
 		$photos = [];
+		$targets = [];
 		$pdo->beginTransaction();
 		try {
 			$move = $pdo->prepare('UPDATE term SET category_id = ? WHERE id = ?');
@@ -209,6 +214,7 @@ class Taxonomy {
 				$findInDest->closeCursor();
 				if ($existing !== false) {
 					self::absorb((int) $existing, $row['id'], $photos);
+					$targets[] = (int) $existing;
 					$merged++;
 				} else {
 					$move->execute([$categoryId, $row['id']]);
@@ -222,6 +228,9 @@ class Taxonomy {
 		}
 		foreach ($photos as $photo) {
 			Actors::deletePhotoFile($photo);
+		}
+		foreach ($targets as $id) {
+			self::applyBindings($id);
 		}
 		return ['moved' => $moved, 'merged' => $merged];
 	}
@@ -259,6 +268,7 @@ class Taxonomy {
 		foreach ($photos as $photo) {
 			Actors::deletePhotoFile($photo);
 		}
+		self::applyBindings($targetId);
 		return ['merged' => count($sources), 'files_gained' => $gained];
 	}
 
@@ -283,6 +293,24 @@ class Taxonomy {
 			}
 		}
 		$pdo->prepare('DELETE FROM media_term WHERE term_id = ?')->execute([$sourceId]);
+		// the target takes over the source's bindings, in both directions
+		$all = self::bindings();
+		$mine = array_diff(array_merge($all[$targetId] ?? [], $all[$sourceId] ?? []), [$targetId, $sourceId]);
+		$parents = [];
+		foreach ($all as $parent => $children) {
+			if ($parent !== $targetId && $parent !== $sourceId && array_intersect([$targetId, $sourceId], $children)) {
+				$parents[] = $parent;
+			}
+		}
+		self::forgetBindings([$sourceId]);
+		$pdo->prepare('DELETE FROM term_binding WHERE term_id = ? OR bound_term_id = ?')->execute([$targetId, $targetId]);
+		$bind = $pdo->prepare('INSERT INTO term_binding (term_id, bound_term_id) VALUES (?, ?)');
+		foreach (array_unique($mine) as $child) {
+			$bind->execute([$targetId, $child]);
+		}
+		foreach ($parents as $parent) {
+			$bind->execute([$parent, $targetId]);
+		}
 		$photo = Actors::mergeInto($targetId, $sourceId);
 		if ($photo !== null) {
 			$photos[] = $photo;
@@ -290,15 +318,97 @@ class Taxonomy {
 		$pdo->prepare('DELETE FROM term WHERE id = ?')->execute([$sourceId]);
 		return $gained;
 	}
+	// ---- bound terms: adding a term to a file also adds the terms bound to it ----
+
+	/** @return array<int, int[]> term id => ids of the terms bound directly to it */
+	public static function bindings(): array {
+		$out = [];
+		foreach (Db::pdo()->query('SELECT term_id, bound_term_id FROM term_binding ORDER BY term_id, bound_term_id')->fetchAll() as $r) {
+			$out[(int) $r['term_id']][] = (int) $r['bound_term_id'];
+		}
+		return $out;
+	}
+
+	/** These terms plus everything bound to them, following chains (A > B > C). Loops are harmless. */
+	private static function withBound(array $termIds, array $bindings): array {
+		$seen = array_fill_keys($termIds, true);
+		$todo = $termIds;
+		while ($todo) {
+			foreach ($bindings[array_pop($todo)] ?? [] as $child) {
+				if (!isset($seen[$child])) {
+					$seen[$child] = true;
+					$todo[] = $child;
+				}
+			}
+		}
+		return array_keys($seen);
+	}
+
+	/**
+	 * Sets which terms are bound to $termId (replacing what was there). Files that already have the term get
+	 * the newly bound ones straight away. Unbinding leaves the tags that files already have.
+	 * @param int[] $boundIds
+	 * @return array{files:int} how many files gained at least one tag
+	 */
+	public static function setBindings(int $termId, array $boundIds): array {
+		self::termRow($termId);
+		$boundIds = array_values(array_diff(self::existing('term', $boundIds), [$termId]));
+		$pdo = Db::pdo();
+		$pdo->beginTransaction();
+		try {
+			$pdo->prepare('DELETE FROM term_binding WHERE term_id = ?')->execute([$termId]);
+			$ins = $pdo->prepare('INSERT INTO term_binding (term_id, bound_term_id) VALUES (?, ?)');
+			foreach ($boundIds as $id) {
+				$ins->execute([$termId, $id]);
+			}
+			$pdo->commit();
+		} catch (Throwable $e) {
+			$pdo->rollBack();
+			throw $e;
+		}
+		return ['files' => self::applyBindings($termId)];
+	}
+
+	/** Gives every file that has $termId the terms bound to it. @return int how many files gained something */
+	private static function applyBindings(int $termId): int {
+		$add = array_values(array_diff(self::withBound([$termId], self::bindings()), [$termId]));
+		if (!$add) {
+			return 0;
+		}
+		$stmt = Db::pdo()->prepare('SELECT media_id FROM media_term WHERE term_id = ?');
+		$stmt->execute([$termId]);
+		$mediaIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+		if (!$mediaIds) {
+			return 0;
+		}
+		$before = self::forMedia($mediaIds);
+		$gained = 0;
+		foreach ($mediaIds as $m) {
+			if (array_diff($add, array_column($before[$m] ?? [], 'id'))) {
+				$gained++;
+			}
+		}
+		self::assign($mediaIds, $add);
+		return $gained;
+	}
+
+	private static function forgetBindings(array $termIds): void {
+		$stmt = Db::pdo()->prepare('DELETE FROM term_binding WHERE term_id = ? OR bound_term_id = ?');
+		foreach ($termIds as $id) {
+			$stmt->execute([(int) $id, (int) $id]);
+		}
+	}
+
 	// ---- media <-> term links ----
 
-	/** Apply these terms to these media (already-linked pairs are left alone). */
+	/** Apply these terms, and the terms bound to them, to these media (already-linked pairs are left alone). */
 	public static function assign(array $mediaIds, array $termIds): void {
 		$mediaIds = self::existing('media', $mediaIds);
 		$termIds = self::existing('term', $termIds);
 		if (!$mediaIds || !$termIds) {
 			return;
 		}
+		$termIds = self::withBound($termIds, self::bindings());
 		$pdo = Db::pdo();
 		$pdo->beginTransaction();
 		try {
@@ -339,18 +449,40 @@ class Taxonomy {
 		self::assign($mediaIds, array_values(array_unique($termIds)));
 	}
 
+	/**
+	 * Removes these terms from these media, together with the terms bound to them - except a bound term that
+	 * another tag still on the file is also bound to.
+	 */
 	public static function unassign(array $mediaIds, array $termIds): void {
 		$mediaIds = array_values(array_unique(array_map('intval', $mediaIds)));
 		$termIds = array_values(array_unique(array_map('intval', $termIds)));
 		if (!$mediaIds || !$termIds) {
 			return;
 		}
+		$bindings = self::bindings();
 		$pdo = Db::pdo();
-		foreach (array_chunk($mediaIds, self::CHUNK) as $chunk) {
-			$pdo->prepare(
-				'DELETE FROM media_term WHERE term_id IN (' . Db::placeholders(count($termIds)) . ')
-				 AND media_id IN (' . Db::placeholders(count($chunk)) . ')'
-			)->execute(array_merge($termIds, $chunk));
+		$pdo->beginTransaction();
+		try {
+			$del = $pdo->prepare('DELETE FROM media_term WHERE media_id = ? AND term_id = ?');
+			foreach (array_chunk($mediaIds, self::CHUNK) as $chunk) {
+				foreach (self::forMedia($chunk) as $mediaId => $terms) {
+					$has = array_column($terms, 'id');
+					$removing = array_values(array_intersect($termIds, $has));
+					if (!$removing) {
+						continue; // this file never had them: leave its other tags alone
+					}
+					$dependants = array_diff(self::withBound($removing, $bindings), $termIds);
+					$others = array_values(array_diff($has, $termIds, $dependants));
+					$stillWanted = self::withBound($others, $bindings);
+					foreach (array_merge($removing, array_intersect(array_diff($dependants, $stillWanted), $has)) as $termId) {
+						$del->execute([$mediaId, $termId]);
+					}
+				}
+			}
+			$pdo->commit();
+		} catch (Throwable $e) {
+			$pdo->rollBack();
+			throw $e;
 		}
 	}
 

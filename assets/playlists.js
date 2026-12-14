@@ -9,7 +9,7 @@
 	const state = { lists: [], players: [], current: null, drag: null };
 
 	const total = (s) => (s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.round((s % 3600) / 60) + ' min' : formatDuration(s));
-	const linkFor = (id) => new URL('playlist.php?id=' + id, location.href).href;
+	const linkFor = (id) => new URL('playlist.php?id=' + id, document.baseURI).href;
 
 	// ---------------------------------------------------------------- list of playlists
 
@@ -44,7 +44,7 @@
 	async function openList(id) {
 		try {
 			state.current = (await api(API + '?id=' + id)).playlist;
-			history.replaceState(null, '', '?id=' + id);
+			history.replaceState(null, '', 'playlists/?id=' + id);
 			renderLists();
 			renderCurrent();
 		} catch (e) { toast(e.message, true); }
@@ -158,7 +158,7 @@
 		try {
 			await api(API, { action: 'delete', id: p.id });
 			state.current = null;
-			history.replaceState(null, '', 'playlists.php');
+			history.replaceState(null, '', 'playlists/');
 			await loadLists();
 			renderCurrent();
 		} catch (e) { toast(e.message, true); }
