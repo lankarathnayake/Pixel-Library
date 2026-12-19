@@ -3,7 +3,7 @@
  * GET play/?id=N   A video player on its own page (opened in a new tab). The video itself comes from api/file.php.
  */
 define('APP_PAGE', true);
-require_once __DIR__ . '/../common/bootstrap.php';
+require_once __DIR__ . '/../../common/bootstrap.php';
 
 $row = Library::find((int) ($_GET['id'] ?? 0));
 if ($row === null || $row['type'] !== 'video') {

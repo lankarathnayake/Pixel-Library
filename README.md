@@ -111,7 +111,7 @@ catalogued, gets previews, and can be played with "Play in PotPlayer / VLC".)
 - **Cloned with git:** `git pull`.
 - **Downloaded as a ZIP:** double-click **`update.bat`**. It asks first, downloads the latest code from GitHub (about 1 MB) and
   replaces the app's own files. It **never touches** your library and settings: `storage\` (database, thumbnails, photos, playlists),
-  `php\`, `ffmpeg\`, `config.local.php` and `php.path`. Every file it replaces is first copied to `update-backup\<date>\`, so you can
+  `php\`, `ffmpeg\`, `config.local.php` and `php.path`. Files the new version no longer uses (listed in `tools/retired-files.txt`) are moved into the backup too, and only the newest 5 backups are kept. Every file it replaces is first copied to `update-backup\<date>\`, so you can
   go back. It says "you are up to date" when there is nothing new. (`VERSION` holds the ID of the version you have - GitHub fills it in
   when you download the ZIP. A ZIP from before `update.bat` existed has none: unzip a fresh download over the folder once, answer
   "replace", and from then on use `update.bat`.)
@@ -386,7 +386,7 @@ goes for the original after "Playable copies", copies you discard, and files rem
   thumbnails.
 
 ```
-index.php / tags/   pages          assets/   CSS + JS (no framework, no build step)
+index.php, pages/    pages          assets/   CSS + JS (no framework, no build step)
 api/                  JSON endpoints and streaming core/     PHP classes (all SQL lives here)
 api/file.php, thumb.php   streaming      db/       schemas (sqlite + mysql) and migrations
 common/                    bootstrap      tests/    backend tests

@@ -1,6 +1,6 @@
 <?php
 define('APP_PAGE', true);
-require_once __DIR__ . '/../common/bootstrap.php';
+require_once __DIR__ . '/../../common/bootstrap.php';
 ?>
 <!DOCTYPE html>
 <html lang="en">
