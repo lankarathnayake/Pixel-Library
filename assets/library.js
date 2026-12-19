@@ -1516,7 +1516,7 @@
 		const mine = ++pickerReq;
 		$('p-list').classList.add('busy'); // dims the list + spinner while the folder is read (big / slow folders)
 		try {
-			const d = await api('api/fs.php?path=' + encodeURIComponent(path));
+			const d = await api('api/browse_folders.php?path=' + encodeURIComponent(path));
 			Object.assign(picker, { path: d.path, parent: d.parent, entries: d.entries, truncated: d.truncated });
 			try { localStorage.setItem(LAST_KEY, d.path); } catch (e) { /* ignore */ }
 			renderPicker();

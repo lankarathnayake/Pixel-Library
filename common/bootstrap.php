@@ -57,7 +57,7 @@ function csrf_valid() {
 }
 
 /**
- * URL of a file under assets/ stamped with its modification time (assets/app.js?v=1758362183). A browser can
+ * URL of a file under assets/ stamped with its modification time (assets/library.js?v=1758362183). A browser can
  * then never keep using an old copy after the file changes: the URL itself changes.
  */
 function asset(string $path): string {

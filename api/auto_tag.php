@@ -1,6 +1,6 @@
 <?php
 /**
- * POST api/autotag.php {action: scope {query} | run {category, ids?} | apply {pairs: [[media, term], ...]} | undo {pairs}}
+ * POST api/auto_tag.php {action: scope {query} | run {category, ids?} | apply {pairs: [[media, term], ...]} | undo {pairs}}
  *   run adds the full file-name matches and returns them (added) plus the partial ones; apply adds the ticked partials.
  */
 require_once __DIR__ . '/../common/bootstrap.php';

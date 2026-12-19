@@ -4,7 +4,7 @@
 
 	const { api, el, toast, withLoading } = BA;
 	const $ = (id) => document.getElementById(id);
-	const API = 'api/autotag.php';
+	const API = 'api/auto_tag.php';
 
 	const SCOPE = 'pixel-library.autotag'; // what the library page handed over (sessionStorage)
 

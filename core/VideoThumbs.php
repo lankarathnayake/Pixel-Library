@@ -5,7 +5,7 @@
  * stored under storage/thumbs/video/<media_id>/ and pointed to by media_thumb rows.
  *
  * Generation is a queue, not part of "add": media.thumb_status is 0 (pending) for every new
- * video, and workers (the "Generate previews" button, or bin/thumbs.php) drain it. A video
+ * video, and workers (the "Generate previews" button, or bin/thumbs-worker.php) drain it. A video
  * is claimed by setting thumb_status = 3 so two workers never take the same one.
  */
 class VideoThumbs {

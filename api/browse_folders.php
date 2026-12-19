@@ -1,6 +1,6 @@
 <?php
 /**
- * GET api/fs.php?path=...   Lists a folder for the "Add files" picker.
+ * GET api/browse_folders.php?path=...   Lists a folder for the "Add files" picker.
  * An empty path lists the top-level places (drives on Windows).
  */
 require_once __DIR__ . '/../common/bootstrap.php';

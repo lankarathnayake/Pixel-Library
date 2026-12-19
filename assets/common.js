@@ -115,7 +115,7 @@
 	// Where an actor is shown by name, an actor WITH a photo gets a small round photo beside the name; hovering the photo shows
 	// a card with the big photo and the name (and full name). Anything with data-hover-src gets the card.
 
-	const photoUrl = (termId, photo, small) => 'api/photo.php?id=' + termId + '&v=' + encodeURIComponent(photo) + (small ? '&small=128' : ''); // the name changes on every upload
+	const photoUrl = (termId, photo, small) => 'api/profile_photo.php?id=' + termId + '&v=' + encodeURIComponent(photo) + (small ? '&small=128' : ''); // the name changes on every upload
 
 	function faceEl(termId, name, photo, size) {
 		return el('img', {

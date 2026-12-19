@@ -60,7 +60,7 @@ $categories = Db::pdo()->query('SELECT id, name FROM category ORDER BY id')->fet
 
 <div id="toast" class="toast" hidden></div>
 <script src="<?= asset('assets/common.js') ?>"></script>
-<script src="<?= asset('assets/autotag.js') ?>"></script>
+<script src="<?= asset('assets/auto-tag.js') ?>"></script>
 <script src="<?= asset('assets/icons.js') ?>"></script>
 </body>
 </html>

@@ -9,7 +9,7 @@ require_once __DIR__ . '/../common/bootstrap.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 	try {
-		$file = Actors::imageFile(Taxonomy::categoryPhoto((int) ($_GET['id'] ?? 0), (string) ($_GET['kind'] ?? 'photo')));
+		$file = Profiles::imageFile(Taxonomy::categoryPhoto((int) ($_GET['id'] ?? 0), (string) ($_GET['kind'] ?? 'photo')));
 	} catch (ApiException $e) {
 		$file = null;
 	}
@@ -18,7 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 		exit('No picture.');
 	}
 	if (isset($_GET['small'])) {
-		$file = Thumbnailer::tiny($file);
+		$file = ImageThumbs::tiny($file);
 	}
 	FileStreamer::send($file['path'], $file['mime']);
 	exit;
