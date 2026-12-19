@@ -9,7 +9,7 @@
 	const state = { lists: [], players: [], current: null, drag: null };
 
 	const total = (s) => (s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.round((s % 3600) / 60) + ' min' : formatDuration(s));
-	const linkFor = (id) => new URL('playlist.php?id=' + id, document.baseURI).href;
+	const linkFor = (id) => new URL('api/playlist.php?id=' + id, document.baseURI).href;
 
 	// ---------------------------------------------------------------- list of playlists
 
@@ -58,7 +58,7 @@
 		$('pl-title').textContent = p.name;
 		$('pl-meta').textContent = p.items.length + (p.items.length === 1 ? ' file' : ' files') + (p.duration ? '  ·  ' + total(p.duration) : '')
 			+ (p.missing ? '  ·  ' + p.missing + ' missing (left out of the exported file)' : '');
-		$('pl-download').href = 'playlist.php?id=' + p.id + '&download=1';
+		$('pl-download').href = 'api/playlist.php?id=' + p.id + '&download=1';
 		$('pl-path').textContent = '';
 		$('pl-players').replaceChildren(...state.players.map((pl) => el('button', {
 			className: 'btn primary', type: 'button', title: 'Save the playlist and open it in ' + pl.name,
@@ -69,8 +69,8 @@
 	}
 
 	function thumb(i) {
-		if (i.type === 'image') return el('img', { className: 'dthumb', src: 'thumb.php?id=' + i.id, alt: '', loading: 'lazy' });
-		if (i.cover !== null) return el('img', { className: 'dthumb', src: 'thumb.php?id=' + i.id + '&n=' + i.cover, alt: '', loading: 'lazy' });
+		if (i.type === 'image') return el('img', { className: 'dthumb', src: 'api/thumb.php?id=' + i.id, alt: '', loading: 'lazy' });
+		if (i.cover !== null) return el('img', { className: 'dthumb', src: 'api/thumb.php?id=' + i.id + '&n=' + i.cover, alt: '', loading: 'lazy' });
 		return el('div', { className: 'dthumb ph' }, '▶');
 	}
 

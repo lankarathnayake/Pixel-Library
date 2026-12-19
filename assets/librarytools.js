@@ -180,7 +180,7 @@
 	/** Plays the finished copy right here in the browser, with the player settings from Settings. */
 	function playCopy(j) {
 		const ps = BA.player.get();
-		const v = el('video', { src: 'file.php?copy=' + j.id, controls: true, autoplay: true, playsInline: true });
+		const v = el('video', { src: 'api/file.php?copy=' + j.id, controls: true, autoplay: true, playsInline: true });
 		v.volume = ps.volume;
 		v.muted = ps.muted;
 		v.defaultPlaybackRate = ps.speed;

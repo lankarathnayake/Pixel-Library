@@ -1,9 +1,9 @@
 <?php
 /**
- * GET playlist.php?id=N            The playlist as .m3u8 text (absolute file paths). Open this link in VLC / PotPlayer
+ * GET api/playlist.php?id=N            The playlist as .m3u8 text (absolute file paths). Open this link in VLC / PotPlayer
  *                                  ("Open URL" / "Open network stream"), or add &download=1 to save it as a file.
  */
-require_once __DIR__ . '/common/bootstrap.php';
+require_once __DIR__ . '/../common/bootstrap.php';
 
 try {
 	$p = Playlists::get((int) ($_GET['id'] ?? 0));

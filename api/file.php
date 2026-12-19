@@ -1,9 +1,9 @@
 <?php
 /**
- * GET file.php?id=N   Streams a registered file. Only files that are in the
+ * GET api/file.php?id=N   Streams a registered file. Only files that are in the
  * library (looked up by id) can be served - never an arbitrary path.
  */
-require_once __DIR__ . '/common/bootstrap.php';
+require_once __DIR__ . '/../common/bootstrap.php';
 
 if (isset($_GET['copy'])) { // a finished playable copy that is not in the library yet (Library tools > Playable copies)
 	$copy = Converter::copyPath((int) $_GET['copy']);

@@ -21,13 +21,13 @@ $uriPath = rawurldecode((string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_U
 if ($uriPath === '' || $uriPath === '/') {
 	return false; // the server serves index.php
 }
-if (strpbrk($uriPath, "\0:") !== false) { // NUL bytes, drive letters, NTFS streams (file.php::$DATA)
+if (strpbrk($uriPath, "\0:") !== false) { // NUL bytes, drive letters, NTFS streams (api/file.php::$DATA)
 	http_response_code(404);
 	exit;
 }
 
 // Pages that live in a folder as its index.php. The address needs the closing slash.
-$folders = 'playlists|settings|duplicates|auto-tag|home|categories|tags|configuration|library-tools|tag-settings';
+$folders = 'playlists|settings|duplicates|auto-tag|home|categories|tags|configuration|library-tools|tag-settings|play';
 if (preg_match("#^/($folders)(/?)$#", $uriPath, $m)) {
 	if ($m[2] === '/') {
 		return false;

@@ -740,7 +740,7 @@
 		});
 	}
 
-	const thumbUrl = (id, i) => 'thumb.php?id=' + id + '&n=' + i;
+	const thumbUrl = (id, i) => 'api/thumb.php?id=' + id + '&n=' + i;
 
 	/**
 	 * Fills a video's thumb box with its preview frames. Moving the mouse across the tile scrubs through
@@ -823,7 +823,7 @@
 		const want = BA.player.get().quick;
 		const external = want === 'browser' ? null : players.find((p) => p.key === want) || players[0]; // a player that is not on this PC falls back to the first one
 		if (!external) {
-			window.open('play.php?id=' + item.id, '_blank', 'noopener');
+			window.open('play/?id=' + item.id, '_blank', 'noopener');
 			return;
 		}
 		playNow([item.id], external, btn);
@@ -833,7 +833,7 @@
 		const box = el('div', { className: 'thumb' });
 		let badge = null;
 		if (item.type === 'image') {
-			box.append(el('img', { src: 'thumb.php?id=' + item.id, loading: 'lazy', alt: '', draggable: false, onerror: (e) => e.target.classList.add('broken') }));
+			box.append(el('img', { src: 'api/thumb.php?id=' + item.id, loading: 'lazy', alt: '', draggable: false, onerror: (e) => e.target.classList.add('broken') }));
 		} else {
 			badge = item.duration ? el('span', { className: 'badge' }, formatDuration(item.duration)) : null;
 			if (item.thumbs.length) {
@@ -1295,7 +1295,7 @@
 	/** The <video> of the viewer, set up from the player settings (Settings page): volume, mute, speed, autoplay, play-next. */
 	function playerVideo(item) {
 		const ps = BA.player.get();
-		const v = el('video', { src: 'file.php?id=' + item.id, controls: true, autoplay: ps.autoplay, playsInline: true });
+		const v = el('video', { src: 'api/file.php?id=' + item.id, controls: true, autoplay: ps.autoplay, playsInline: true });
 		v.volume = ps.volume;
 		v.muted = ps.muted;
 		v.defaultPlaybackRate = ps.speed;
@@ -1335,7 +1335,7 @@
 		const missing = () => el('div', { className: 'v-missing' }, 'This file is no longer at its saved location.');
 		let media;
 		if (item.is_missing) media = missing();
-		else if (item.type === 'image') media = el('img', { src: 'file.php?id=' + item.id, alt: item.name, onerror: (e) => e.target.replaceWith(missing()) });
+		else if (item.type === 'image') media = el('img', { src: 'api/file.php?id=' + item.id, alt: item.name, onerror: (e) => e.target.replaceWith(missing()) });
 		else media = playerVideo(item);
 		$('v-stage').append(media);
 		if (!item.is_missing) { // spinner until the image / first video frame has arrived (big videos take a moment)

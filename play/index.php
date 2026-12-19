@@ -1,9 +1,9 @@
 <?php
 /**
- * GET play.php?id=N   A video player on its own page (opened in a new tab). The video itself comes from file.php.
+ * GET play/?id=N   A video player on its own page (opened in a new tab). The video itself comes from api/file.php.
  */
 define('APP_PAGE', true);
-require_once __DIR__ . '/common/bootstrap.php';
+require_once __DIR__ . '/../common/bootstrap.php';
 
 $row = Library::find((int) ($_GET['id'] ?? 0));
 if ($row === null || $row['type'] !== 'video') {
@@ -15,6 +15,7 @@ if ($row === null || $row['type'] !== 'video') {
 <html lang="en">
 <head>
 	<meta charset="utf-8">
+	<base href="../">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="csrf" content="<?= h(csrf_token()) ?>">
 	<title><?= h($row['name']) ?> - Pixel Library</title>

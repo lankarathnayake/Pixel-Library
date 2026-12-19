@@ -161,7 +161,7 @@ any setting. Already have ffmpeg? Put it on your PATH, or set `FFMPEG_PATH` / `F
   and stored, and the tile shows the duration. Frames are served with "revalidate" caching (a cheap 304 when
   unchanged), so regenerated previews show up immediately.
 - **Where they go:** `storage/thumbs/video/<media id>/<n>.jpg`. The `media_thumb` table points at them (media id,
-  order, time in the video, file name), and `thumb.php?id=N&n=I` serves a frame *by that DB row*.
+  order, time in the video, file name), and `api/thumb.php?id=N&n=I` serves a frame *by that DB row*.
 - **When they are made:** not while adding (a big folder would take hours). Every new video is queued as
   *pending*; then either click **Generate previews** in Configuration -> Library tools -> Video previews (shows progress, has a Stop button; a small Previews button appears in the library's filter bar while videos are waiting), or - better for thousands of videos - run the worker in a terminal:
   ```
@@ -192,7 +192,7 @@ also lets you use the same page for any other category (Studios, ...).
 - **Profile** (click a name): photo, name (renames the tag), notes and your custom fields. "Show the files" opens the library
   filtered to that actor; actor names in the viewer's side panel link to their profile.
 - **Photo:** upload a JPG/PNG/WebP/GIF (max 5 MB) or drop it on the picture. The file's real content is checked, it is stored
-  under a generated name in `storage/actors/` (git-ignored) and only served by `photo.php` from the database record. A new
+  under a generated name in `storage/actors/` (git-ignored) and only served by `api/photo.php` from the database record. A new
   upload replaces (and deletes) the old one; deleting the actor deletes the photo. No photo = a coloured initial.
 - **Photos beside names:** wherever the library shows an actor (the Filters panel and the tag/actor chips in the viewer's
   side panel), an actor *with* a photo gets a small round photo next to the name. Hovering the photo enlarges it in a card
@@ -286,7 +286,7 @@ can drag / use the arrows to reorder, remove entries (the file stays in the libr
   side panel has it for one video). They play in the order you ticked them, through a single throw-away file
   `PLAYLIST_DIR/_now-playing.m3u8` that the next "Play now" simply overwrites - nothing is added to your saved playlists.
   Videos only; missing files are skipped.
-- **Copy link** - `playlist.php?id=N` returns the live playlist, for VLC "Open Network Stream" / PotPlayer "Open URL"
+- **Copy link** - `api/playlist.php?id=N` returns the live playlist, for VLC "Open Network Stream" / PotPlayer "Open URL"
   (works as long as the app is running).
 - **Save to playlists folder** writes the `.m3u8` without opening anything.
 
@@ -310,7 +310,7 @@ can be toggled. It also suggests folders that already hold most of your files bu
   ticked from disk** (to the Recycle Bin, confirmed, logged like any deletion). At least one file always stays. "Move tags and playlist
   places to the kept file" (on by default) merges the ticked copies' tags and playlist entries into the suggested file (or the
   first unticked one) first. "Keep suggested & delete the rest" does that for every group shown after typing DELETE.
-- **Play** on a video opens it in a player in a new tab (`play.php`), using the player settings from the Settings page.
+- **Play** on a video opens it in a player in a new tab (`play/`), using the player settings from the Settings page.
 - Nothing is removed unless the files are genuinely in one group with the file you keep.
 - Tables/columns added by `db/migrations/005-folders-playlists-duplicates.mysql.sql` (fresh installs already have them).
 
@@ -381,14 +381,14 @@ goes for the original after "Playable copies", copies you discard, and files rem
   app is meant to run on the same computer you're using.
 - `media` rows hold the absolute path, a hash of it (for de-duplication; case-insensitive on Windows), type,
   size, modified time and image dimensions.
-- `file.php?id=N` streams a registered file (HTTP Range supported, so video seeks). It only serves files
-  **that are in the library, looked up by id** - never an arbitrary path. `thumb.php?id=N` does the same for
+- `api/file.php?id=N` streams a registered file (HTTP Range supported, so video seeks). It only serves files
+  **that are in the library, looked up by id** - never an arbitrary path. `api/thumb.php?id=N` does the same for
   thumbnails.
 
 ```
 index.php / tags/   pages          assets/   CSS + JS (no framework, no build step)
-api/                       JSON endpoints core/     PHP classes (all SQL lives here)
-file.php  thumb.php        streaming      db/       schemas (sqlite + mysql) and migrations
+api/                  JSON endpoints and streaming core/     PHP classes (all SQL lives here)
+api/file.php, thumb.php   streaming      db/       schemas (sqlite + mysql) and migrations
 common/                    bootstrap      tests/    backend tests
 start.bat  router.php      standalone launcher + its router
 tools/get-php.ps1          portable PHP downloader    tools/get-ffmpeg.ps1   ffmpeg downloader

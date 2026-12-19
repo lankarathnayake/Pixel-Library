@@ -43,8 +43,8 @@
 
 	function openButtons(f) {
 		const link = (href, text) => el('a', { className: 'btn small', href, target: '_blank', rel: 'noopener' }, text);
-		if (f.type !== 'video') return [link('file.php?id=' + f.id, 'View')];
-		if (!players.length) return [link('play.php?id=' + f.id, '▶ Play')];
+		if (f.type !== 'video') return [link('api/file.php?id=' + f.id, 'View')];
+		if (!players.length) return [link('play/?id=' + f.id, '▶ Play')];
 		return players.map((p) => el('button', { className: 'btn small', type: 'button', onclick: (e) => play(f.id, p, e.currentTarget) }, '▶ ' + p.name));
 	}
 
