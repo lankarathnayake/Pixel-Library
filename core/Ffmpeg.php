@@ -127,4 +127,35 @@ class Ffmpeg {
 			'-q:v', '4', '-y', $out,
 		];
 	}
+
+	private const STREAM_ENCODERS = [
+		'h264_nvenc' => ['-c:v', 'h264_nvenc', '-preset', 'p1', '-tune', 'll', '-rc', 'vbr', '-cq', '24', '-b:v', '0', '-maxrate', '12M', '-profile:v', 'high', '-level', '4.2'],
+		'h264_qsv' => ['-c:v', 'h264_qsv', '-preset', 'veryfast', '-global_quality', '24', '-profile:v', 'high', '-level', '42'],
+		'h264_amf' => ['-c:v', 'h264_amf', '-quality', 'speed', '-profile:v', 'high', '-level', '4.2'],
+		'libx264' => ['-c:v', 'libx264', '-preset', 'veryfast', '-threads', '2', '-profile:v', 'high', '-level', '4.2'],
+	];
+
+	/** The encoder that converted video uses: STREAM_ENCODER, or (auto) the first of the graphics-card encoders that really works here, else the CPU's. Remembered in storage/stream-encoder.txt. */
+	public static function streamEncoder(): string {
+		$wanted = STREAM_ENCODER;
+		if ($wanted !== 'auto') {
+			return isset(self::STREAM_ENCODERS[$wanted]) ? $wanted : 'libx264';
+		}
+		$cache = dirname(DB_FILE) . '/stream-encoder.txt';
+		$saved = @is_file($cache) ? trim((string) @file_get_contents($cache)) : '';
+		if (isset(self::STREAM_ENCODERS[$saved])) {
+			return $saved;
+		}
+		$found = 'libx264';
+		foreach (['h264_nvenc', 'h264_qsv', 'h264_amf'] as $name) {
+			$cmd = [FFMPEG_PATH, '-nostdin', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=25:d=0.4',
+				...self::STREAM_ENCODERS[$name], '-pix_fmt', 'yuv420p', '-f', 'null', '-'];
+			if (self::run($cmd, 20) !== null) {
+				$found = $name;
+				break;
+			}
+		}
+		@file_put_contents($cache, $found);
+		return $found;
+	}
 }

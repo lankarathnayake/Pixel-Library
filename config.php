@@ -59,6 +59,8 @@ defined('APP_DEBUG') || define('APP_DEBUG', false);
 // Default: the "ffmpeg" folder next to the app (tools\get-ffmpeg.ps1 / start.bat put it there), else whatever is on the PATH.
 defined('FFMPEG_PATH')  || define('FFMPEG_PATH', is_file(__DIR__ . '/ffmpeg/bin/ffmpeg.exe') ? __DIR__ . '/ffmpeg/bin/ffmpeg.exe' : 'ffmpeg');
 defined('FFPROBE_PATH') || define('FFPROBE_PATH', is_file(__DIR__ . '/ffmpeg/bin/ffprobe.exe') ? __DIR__ . '/ffmpeg/bin/ffprobe.exe' : 'ffprobe');
+// Encoder for playable copies ("Make a playable copy", Fast quality): 'auto' (the graphics card's if it has one: NVIDIA h264_nvenc, Intel h264_qsv or AMD h264_amf, else libx264 on the CPU), or one of those names.
+defined('STREAM_ENCODER') || define('STREAM_ENCODER', 'auto');
 // Width in pixels of each preview frame (height follows the video's aspect ratio).
 defined('VIDEO_THUMB_WIDTH') || define('VIDEO_THUMB_WIDTH', 320);
 // How many frames of one video ffmpeg extracts at the same time.
@@ -67,9 +69,9 @@ defined('VIDEO_THUMB_PARALLEL') || define('VIDEO_THUMB_PARALLEL', 4);
 // ---- Where generated thumbnails are stored (must be writable by the web server) ----
 defined('THUMBS_DIR') || define('THUMBS_DIR', __DIR__ . '/storage/thumbs');
 
-// ---- Permanent deletion ----
-// Every file deleted from disk through the app is appended here (time, id, size, path): a record of
-// what was removed, since it does not go to the Recycle Bin. Must be writable by the web server.
+// ---- Deleting files ----
+// Files deleted through the app go to the Recycle Bin (never a permanent delete). Each one is also appended here
+// (time, id, size, path): a record of what was moved. Must be writable by the web server.
 defined('DELETE_LOG') || define('DELETE_LOG', __DIR__ . '/storage/deleted.log');
 
 // ---- Actor photos (uploaded from the Actors page; must be writable by the web server) ----

@@ -10,17 +10,17 @@
 
 	const state = {
 		q: '', type: '', sort: 'added_desc', untagged: false, missing: false, nothumbs: false, favorite: false, dmin: '', dmax: '',
-		terms: new Set(), notTerms: new Set(), facetText: new Map(), // terms a file must have (OR in a category, AND across) / terms a file must not have
+		terms: new Set(), notTerms: new Set(), // terms a file must have (OR in a category, AND across) / terms a file must not have
 		items: [], els: [], start: 0, total: 0, cols: 1, pitch: 0, gap: 12, winBusy: false, req: 0, // the window: see "grid" below
 		selected: new Map(), lastClicked: -1, // selected: id -> item (kept after its tile leaves the window); lastClicked: list position
-		categories: [], collapsed: new Set(),
+		categories: [], allCats: new Set(), // allCats: categories where a file must have EVERY ticked tag (not just one)
 		view: -1, dirty: false, focusCat: null,
 		lastId: null, lastAbs: -1, lastSig: null, // the file last opened in the viewer (highlighted in the grid), its list position, and the filters it belongs to
 	};
 
 	// ---------------------------------------------------------------- taxonomy
 
-	let termById = new Map(); // term id -> {id, name, count, photo, full_name}
+	let termById = new Map(); // term id -> {id, name, count, photo}
 
 	async function loadTaxonomy() {
 		const d = await api(TAX);
@@ -46,122 +46,291 @@
 			el('datalist', { id: 'dl-' + c.id }, c.terms.map((t) => el('option', { value: t.name })))));
 	}
 
-	const FACET_LIMIT = 10; // terms a sidebar category lists; the rest are behind its "Show all" button (a dialog)
+	// ---------------------------------------------------------------- filters: the bar above the results, the panel, saved filters
+	//
+	// The bar always shows what is narrowing the list (each chip removes itself). The panel is where tags are chosen: one
+	// column per category, a click cycles a tag through "must have" -> "must not have" -> off.
 
-	/** One term row: tick box (include), a - button (exclude), photo + name, file count. Used by the sidebar and the "all terms" dialog. */
-	function termRow(t) {
-		const out = state.notTerms.has(t.id);
-		return el('label', { className: 'check facet-item' + (out ? ' excluded' : '') },
-			el('input', { type: 'checkbox', checked: state.terms.has(t.id), onchange: (e) => toggleTerm(t.id, e.target.checked) }),
-			el('button', {
-				className: 'facet-not' + (out ? ' on' : ''), type: 'button', title: out ? 'Stop excluding "' + t.name + '"' : 'Exclude files with "' + t.name + '"',
-				onclick: (e) => { e.preventDefault(); toggleExclude(t.id, !out); },
-			}, '−'),
-			el('span', { className: 'name', title: t.name }, t.photo ? faceEl(t.id, t.name, t.photo, t.full_name, 28) : null, el('span', { className: 'nm' }, t.name)), // photo (if any) + name; hover enlarges the photo
-			el('span', { className: 'count' }, t.count));
+	const SAVED_KEY = 'browser-app.saved-filters';
+	const PANEL_ROWS = 200; // rows one column draws; search (or a letter) narrows the rest
+	const BAR_CHIPS = 3; // chips one category shows in the bar; the rest are under "+N more"
+
+	const panel = { open: false, cols: [], letters: new Map(), text: '', scope: '' };
+
+	const STATUS = [['favorite', 'Favourites'], ['untagged', 'Untagged'], ['missing', 'Missing files'], ['nothumbs', 'Videos without previews']];
+
+	const STATUS_TITLES = { favorite: 'Only files you marked with the heart', untagged: 'Only files that have no tag at all', missing: 'Only files that are no longer where the library expects them', nothumbs: 'Only videos that have no hover previews yet (pending or failed)' };
+
+	const termMark = (id) => (state.terms.has(id) ? 'in' : state.notTerms.has(id) ? 'out' : '');
+
+	/** One filter changed: redraw the bar and the open panel, reload the results. */
+	function filtersChanged() {
+		renderBar();
+		if (panel.open) { panel.cols.forEach(fillCol); updatePanelCount(); }
+		loadItems(true);
 	}
 
-	const matchesText = (t, f) => !f || t.name.toLowerCase().includes(f);
-
-	function renderFacets() {
-		const box = $('facets');
-		box.replaceChildren();
-		if (!state.categories.length) {
-			box.append(el('p', { className: 'muted small pad' }, 'No categories yet. Create one in the Tag Manager.'));
-			return;
-		}
-		for (const cat of state.categories) {
-			const list = el('div', { className: 'facet-list' });
-			let shown = cat.terms; // every term matching the Filter box (the list below shows only the first FACET_LIMIT of them)
-			let cur = state.facetText.get(cat.id) || ''; // the text in this category's Filter box (kept across re-renders)
-			const fill = (filter) => {
-				if (filter !== undefined) { cur = filter; state.facetText.set(cat.id, cur); }
-				const f = cur.trim().toLowerCase();
-				shown = cat.terms.filter((t) => matchesText(t, f));
-				const first = shown.slice(0, FACET_LIMIT);
-				// ticked / excluded terms always stay visible, even past the limit or outside the Filter text
-				const kept = cat.terms.filter((t) => (state.terms.has(t.id) || state.notTerms.has(t.id)) && !first.includes(t));
-				list.replaceChildren(...[...first, ...kept].map(termRow));
-				if (!list.children.length) list.append(el('div', { className: 'muted small' }, cat.terms.length ? 'No match' : 'Nothing here yet'));
-			};
-			fill();
-			const filterBox = cat.terms.length > 8 ? el('input', { type: 'search', className: 'facet-filter', placeholder: 'Filter...', value: cur, oninput: (e) => fill(e.target.value) }) : null;
-			const bulk = cat.terms.length > 1 ? el('div', { className: 'facet-bulk' },
-				el('button', { className: 'btn small', type: 'button', onclick: () => setTerms(shown, true) }, 'Select all'),
-				el('button', { className: 'btn small', type: 'button', onclick: () => setTerms(shown, false) }, 'Clear')) : null;
-			const more = cat.terms.length > FACET_LIMIT
-				? el('button', { className: 'btn small facet-more', type: 'button', onclick: () => openFacetModal(cat.id) }, 'Show all ' + cat.terms.length + '…') : null;
-			box.append(el('details', {
-				className: 'facet', open: !state.collapsed.has(cat.id),
-				ontoggle: (e) => { e.target.open ? state.collapsed.delete(cat.id) : state.collapsed.add(cat.id); },
-			},
-			el('summary', {}, cat.name),
-			filterBox,
-			bulk,
-			list,
-			more));
-		}
-	}
-
-	/** Redraws the sidebar and, if it is open, the "all terms" dialog. */
+	/** The tag list was reloaded (or the page just opened). */
 	function refreshFacets() {
-		renderFacets();
-		if (fmCat !== null) renderFacetModal();
+		renderBar();
+		if (panel.open) buildPanel();
 	}
 
-	/** Tick (on) or untick (off) several terms at once; either way they stop being excluded. Reloads the results once. */
+	/** Tick (on) or untick (off) several terms at once; either way they stop being excluded. */
 	function setTerms(terms, on) {
 		for (const t of terms) { on ? state.terms.add(t.id) : state.terms.delete(t.id); state.notTerms.delete(t.id); }
-		refreshFacets();
-		loadItems(true);
+		filtersChanged();
 	}
 
-	function toggleTerm(id, on) {
-		on ? state.terms.add(id) : state.terms.delete(id);
-		const wasExcluded = on && state.notTerms.delete(id); // a term is either wanted or excluded, never both
-		if (wasExcluded || fmCat !== null) refreshFacets(); // keep the sidebar and the dialog in step
-		loadItems(true);
+	/** Exclude (on) or stop excluding (off) several terms at once; excluded terms stop being required. */
+	function excludeTerms(terms, on) {
+		for (const t of terms) {
+			if (on) { state.notTerms.add(t.id); state.terms.delete(t.id); } else state.notTerms.delete(t.id);
+		}
+		filtersChanged();
 	}
 
-	function toggleExclude(id, on) {
-		if (on) { state.notTerms.add(id); state.terms.delete(id); } else state.notTerms.delete(id);
-		refreshFacets();
-		loadItems(true);
+	/** Off -> must have -> must not have -> off. */
+	function cycleTerm(id) {
+		const now = termMark(id);
+		state.terms.delete(id);
+		state.notTerms.delete(id);
+		if (now === '') state.terms.add(id);
+		else if (now === 'in') state.notTerms.add(id);
+		filtersChanged();
 	}
 
-	// ---- "Show all" dialog: every term of one category, tickable, with its own search box ----
-
-	let fmCat = null; // id of the category the dialog shows, null while it is closed
-
-	function openFacetModal(catId) {
-		fmCat = catId;
-		$('fm-q').value = '';
-		$('facet-modal').hidden = false;
-		renderFacetModal();
-		$('fm-q').focus();
+	function toggleMatchAll(catId) {
+		state.allCats.has(catId) ? state.allCats.delete(catId) : state.allCats.add(catId);
+		filtersChanged();
 	}
 
-	function closeFacetModal() {
-		fmCat = null;
-		$('facet-modal').hidden = true;
+	// ---- the bar ----
+
+	function activeCount() {
+		return [state.q, state.type, state.untagged, state.missing, state.nothumbs, state.favorite].filter(Boolean).length
+			+ state.terms.size + state.notTerms.size;
 	}
 
-	function fmMatches() {
-		const cat = state.categories.find((c) => c.id === fmCat);
-		const f = $('fm-q').value.trim().toLowerCase();
-		return cat ? { cat, terms: cat.terms.filter((t) => matchesText(t, f)) } : null;
+	function renderBar() {
+		const chip = (text, cls, remove, title) => el('span', { className: 'fchip ' + cls, title: title || '' }, text,
+			el('button', { type: 'button', 'aria-label': 'Remove ' + text, onclick: remove }, '×'));
+		const plain = (text, remove) => chip(text, '', remove);
+		const set = (key, value, control) => () => { state[key] = value; if (control) control(); filtersChanged(); };
+		const chips = [];
+		if (state.q) chips.push(plain('"' + state.q + '"', set('q', '', () => { $('q').value = ''; })));
+		if (state.type) chips.push(plain(state.type === 'video' ? 'Videos' : 'Images', set('type', '', () => { $('type').value = ''; })));
+		for (const [key, label] of STATUS) if (state[key]) chips.push(plain(label, set(key, false)));
+		for (const cat of state.categories) {
+			const inc = cat.terms.filter((t) => state.terms.has(t.id));
+			const out = cat.terms.filter((t) => state.notTerms.has(t.id));
+			if (!inc.length && !out.length) continue;
+			const all = [...inc.map((t) => [t, 'in']), ...out.map((t) => [t, 'out'])];
+			const one = ([t, kind]) => chip((kind === 'out' ? 'not ' : '') + t.name, kind,
+				() => { state.terms.delete(t.id); state.notTerms.delete(t.id); filtersChanged(); }, kind === 'out' ? 'Must not have it' : 'Must have it');
+			const rest = all.slice(BAR_CHIPS);
+			chips.push(el('span', { className: 'fgroup' },
+				el('span', { className: 'fgroup-name' }, cat.name + (state.allCats.has(cat.id) && inc.length > 1 ? ' (all of)' : '') + ':'),
+				...all.slice(0, BAR_CHIPS).map(one),
+				rest.length ? el('details', { className: 'fmore' }, el('summary', { className: 'fchip more' }, '+' + rest.length + ' more'),
+					el('div', { className: 'fmore-panel' }, ...rest.map(one))) : null));
+		}
+		const n = activeCount();
+		$('fb-open').textContent = 'Filters' + (n ? ' (' + n + ')' : '');
+		$('fb-clear').hidden = !n;
+		$('fchips').replaceChildren(...chips);
+		const wasOpen = !!$('fsaved').querySelector('details[open]');
+		const menu = savedMenu();
+		menu.open = wasOpen;
+		$('fsaved').replaceChildren(menu);
 	}
 
-	function renderFacetModal() {
-		const m = fmMatches();
-		if (!m) { closeFacetModal(); return; } // the category was deleted meanwhile
-		const scroll = $('fm-list').scrollTop;
-		$('fm-title').textContent = m.cat.name;
-		$('fm-list').replaceChildren(...(m.terms.length ? m.terms.map(termRow) : [el('div', { className: 'muted small' }, 'No match')]));
-		$('fm-list').scrollTop = scroll;
-		const on = m.cat.terms.filter((t) => state.terms.has(t.id)).length;
-		const off = m.cat.terms.filter((t) => state.notTerms.has(t.id)).length;
-		$('fm-info').textContent = m.terms.length + ' of ' + m.cat.terms.length + ' shown' + (on ? ' · ' + on + ' ticked' : '') + (off ? ' · ' + off + ' excluded' : '');
+	function clearAll() {
+		forgetLast();
+		Object.assign(state, { q: '', type: '', untagged: false, missing: false, nothumbs: false, favorite: false, dmin: '', dmax: '' });
+		state.terms.clear(); state.notTerms.clear(); state.allCats.clear(); panel.text = ''; panel.scope = ''; panel.letters.clear();
+		syncControls();
+		filtersChanged();
+	}
+
+	/** Puts the page's own controls (search box, tick boxes, length list) in line with `state`. */
+	function syncControls(dur) {
+		$('q').value = state.q; $('type').value = state.type;
+		if (dur) { $('f-dur').value = dur.select; $('f-dmin').value = dur.min; $('f-dmax').value = dur.max; } else { $('f-dur').value = ''; $('f-dmin').value = ''; $('f-dmax').value = ''; }
+		$('f-dur-custom').hidden = $('f-dur').value !== 'custom';
+	}
+
+	// ---- saved filters (kept in this browser) ----
+
+	function readSaved() {
+		try {
+			const list = JSON.parse(localStorage.getItem(SAVED_KEY));
+			return Array.isArray(list) ? list.filter((x) => x && typeof x.name === 'string' && x.f) : [];
+		} catch (e) { return []; }
+	}
+
+	function writeSaved(list) {
+		try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); } catch (e) { toast('Could not save in this browser.', true); }
+	}
+
+	function saveCurrent() {
+		const name = (prompt('Name for this set of filters:') || '').trim();
+		if (!name) return;
+		const f = {
+			q: state.q, type: state.type, untagged: state.untagged, missing: state.missing, nothumbs: state.nothumbs, favorite: state.favorite,
+			dmin: state.dmin, dmax: state.dmax, dur: { select: $('f-dur').value, min: $('f-dmin').value, max: $('f-dmax').value },
+			terms: [...state.terms], notTerms: [...state.notTerms], allCats: [...state.allCats],
+		};
+		writeSaved([...readSaved().filter((x) => x.name.toLowerCase() !== name.toLowerCase()), { name, f }]);
+		toast('Saved "' + name + '".');
+		renderBar();
+	}
+
+	function applySaved(item) {
+		const f = item.f;
+		const valid = new Set(state.categories.flatMap((c) => c.terms.map((t) => t.id)));
+		forgetLast();
+		Object.assign(state, {
+			q: f.q || '', type: f.type || '', untagged: !!f.untagged, missing: !!f.missing, nothumbs: !!f.nothumbs, favorite: !!f.favorite,
+			dmin: f.dmin || '', dmax: f.dmax || '',
+		});
+		state.terms = new Set((f.terms || []).filter((id) => valid.has(id)));
+		state.notTerms = new Set((f.notTerms || []).filter((id) => valid.has(id)));
+		state.allCats = new Set((f.allCats || []).filter((id) => state.categories.some((c) => c.id === id)));
+		syncControls(f.dur);
+		filtersChanged();
+	}
+
+	function savedMenu() {
+		const saved = readSaved();
+		const menu = el('details', { className: 'fsaved' }, el('summary', { className: 'btn small' }, 'Saved' + (saved.length ? ' (' + saved.length + ')' : '')),
+			el('div', { className: 'fsaved-panel' },
+				el('div', { className: 'fsaved-title' }, 'Quick filters'),
+				...STATUS.map(([key, label]) => el('label', { className: 'fb-file', title: STATUS_TITLES[key] },
+					el('input', { type: 'checkbox', checked: !!state[key], onchange: (e) => { state[key] = e.target.checked; filtersChanged(); } }), ' ' + label)),
+				el('div', { className: 'fsaved-title' }, 'Saved filters'),
+				...saved.map((item) => el('div', { className: 'fsaved-row' },
+					el('button', { type: 'button', className: 'fsaved-apply', onclick: () => { menu.open = false; applySaved(item); } }, item.name),
+					el('button', { type: 'button', className: 'fsaved-del', title: 'Delete "' + item.name + '"', 'aria-label': 'Delete ' + item.name,
+						onclick: () => { writeSaved(readSaved().filter((x) => x.name !== item.name)); renderBar(); } }, '×'))),
+				saved.length ? null : el('p', { className: 'muted small' }, 'Nothing saved yet.'),
+				el('button', { type: 'button', className: 'btn small', onclick: () => { menu.open = false; saveCurrent(); } }, 'Save current filters...')));
+		return menu;
+	}
+
+	// ---- the panel ----
+
+	function openPanel() {
+		panel.open = true;
+		$('fpanel').hidden = false;
+		$('fp-search').value = panel.text;
+		buildPanel();
+	}
+
+	function closePanel() {
+		panel.open = false;
+		$('fpanel').hidden = true;
+	}
+
+	function updatePanelCount() {
+		$('fp-count').textContent = state.total ? state.total.toLocaleString() + (state.total === 1 ? ' file' : ' files') + (filtersActive() ? ' match' : '') : (filtersActive() ? 'No files match' : '');
+	}
+
+	function buildPanel() {
+		if (!state.categories.some((c) => String(c.id) === panel.scope)) panel.scope = '';
+		$('fp-scope').replaceChildren(el('option', { value: '' }, 'All categories'), ...state.categories.map((c) => el('option', { value: String(c.id) }, c.name)));
+		$('fp-scope').value = panel.scope;
+		const col = buildCol();
+		panel.cols = [col];
+		$('fp-body').replaceChildren(col.root);
+		sortCol(col); fillCol(col);
+		updatePanelCount();
+	}
+
+	function applyScope() { searchPanel(); }
+
+	function searchPanel() {
+		panel.letters.clear();
+		panel.cols.forEach((col) => { rebuildLetters(col); sortCol(col); fillCol(col); });
+	}
+
+	const firstLetter = (name) => { const c = [...name][0].toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
+
+	/** Every tag of the chosen category (or of all), each remembering its category's name. */
+	function allTerms() {
+		const cats = state.categories.filter((c) => !panel.scope || String(c.id) === panel.scope);
+		return cats.flatMap((c) => c.terms.map((t) => Object.assign({}, t, { catName: c.name, catId: c.id })));
+	}
+
+	function matching(col) {
+		const f = panel.text.trim().toLowerCase();
+		const letter = panel.letters.get('all');
+		return allTerms().filter((t) => (!f || t.name.toLowerCase().includes(f)) && (!letter || firstLetter(t.name) === letter));
+	}
+
+	/** Chosen tags first, then A-Z (or most files). Decided here, not on every click, so a row does not jump away from the pointer. */
+	function sortCol(col) {
+		const rank = (t) => (termMark(t.id) ? 0 : 1);
+		col.order = matching(col).sort((a, b) => rank(a) - rank(b) || byName(a, b));
+	}
+
+	function fillCol(col) {
+		const keep = col.list.scrollTop;
+		const rows = col.order.slice(0, PANEL_ROWS);
+		col.list.replaceChildren(...(rows.length ? rows.map(itemRow) : [el('div', { className: 'muted small pad' }, panel.text ? 'No match' : 'Nothing here yet')]));
+		col.more.textContent = col.order.length > PANEL_ROWS ? (col.order.length - PANEL_ROWS).toLocaleString() + ' more: type to narrow the list' : '';
+		col.list.scrollTop = keep;
+		const all = allTerms();
+		const on = all.filter((t) => state.terms.has(t.id)).length, off = all.filter((t) => state.notTerms.has(t.id)).length;
+		col.badge.textContent = (on ? on + ' wanted' : '') + (on && off ? ', ' : '') + (off ? off + ' excluded' : '');
+		col.matches.forEach(([cat, btn]) => {
+			btn.textContent = cat.name + ': ' + (state.allCats.has(cat.id) ? 'all' : 'any');
+			btn.classList.toggle('on', state.allCats.has(cat.id));
+		});
+	}
+
+	function itemRow(t) {
+		const s = termMark(t.id);
+		return el('button', {
+			type: 'button', className: 'fp-item ' + s, 'aria-pressed': s ? 'true' : 'false',
+			title: s === 'in' ? 'Must have "' + t.name + '" - click to exclude it instead' : s === 'out' ? 'Must NOT have "' + t.name + '" - click to switch it off' : 'Click to require "' + t.name + '"',
+			onclick: () => cycleTerm(t.id),
+		}, el('span', { className: 'fp-mark' }, s === 'in' ? '✓' : s === 'out' ? '−' : ''),
+		t.photo ? faceEl(t.id, t.name, t.photo, 24) : null,
+		el('span', { className: 'nm' }, t.name), el('span', { className: 'fp-cat' }, t.catName), el('span', { className: 'count' }, t.count));
+	}
+
+	function rebuildLetters(col) {
+		const terms = allTerms();
+		if (terms.length > 30) {
+			const have = [...new Set(terms.map((t) => firstLetter(t.name)))].sort();
+			col.letters.replaceChildren(...have.map((l) => el('button', {
+				type: 'button', className: panel.letters.get('all') === l ? 'on' : '',
+				onclick: (e) => {
+					panel.letters.get('all') === l ? panel.letters.delete('all') : panel.letters.set('all', l);
+					[...e.currentTarget.parentNode.children].forEach((b) => b.classList.toggle('on', panel.letters.get('all') === b.textContent));
+					sortCol(col); fillCol(col);
+				},
+			}, l)));
+		} else col.letters.replaceChildren();
+	}
+
+	function buildCol() {
+		const col = { order: [], list: el('div', { className: 'fp-list' }), more: el('div', { className: 'muted small fp-more' }), badge: el('span', { className: 'muted small' }), letters: el('div', { className: 'fp-letters' }), matches: [] };
+		col.matches = state.categories.filter((c) => c.terms.length > 1 && (!panel.scope || String(c.id) === panel.scope)).map((cat) => [cat, el('button', {
+			type: 'button', className: 'fp-match', title: 'Any: files with at least one of the wanted ' + cat.name + '. All: files that have every wanted one.',
+			onclick: () => toggleMatchAll(cat.id),
+		})]);
+		const act = (label, fn) => el('button', { type: 'button', className: 'btn small', onclick: (e) => { e.currentTarget.closest('details').open = false; fn(matching(col)); } }, label);
+		const menu = el('details', { className: 'fp-menu' }, el('summary', { title: 'Actions for the tags shown (after the search)' }, '⋯'),
+			el('div', { className: 'fp-menu-panel' },
+				act('Want all shown', (list) => setTerms(list, true)), act('Clear shown', (list) => setTerms(list, false)),
+				act('Exclude all shown', (list) => excludeTerms(list, true)), act('Stop excluding shown', (list) => excludeTerms(list, false))));
+		rebuildLetters(col);
+		col.root = el('section', { className: 'fp-col' },
+			el('div', { className: 'fp-head' }, col.badge, el('span', { className: 'spacer' }), ...col.matches.map((m) => m[1]), menu),
+			col.letters, col.list, col.more);
+		return col;
 	}
 
 	// ---- display settings (kept in this browser) ----------------------------------------------------
@@ -201,7 +370,7 @@
 	const botSp = el('div', { className: 'win-spacer', hidden: true });
 	const MARGIN = 500; // px: start loading when the edge of the window is this close to the viewport
 	const scrollState = { lastY: 0, ticking: false };
-	const topbarHeight = () => document.querySelector('.topbar').getBoundingClientRect().height;
+	const topbarHeight = () => document.querySelector('.topbar').getBoundingClientRect().height + (document.querySelector('#sbars')?.getBoundingClientRect().height || 0);
 
 	function query() {
 		const p = new URLSearchParams();
@@ -214,6 +383,7 @@
 		if (state.dmin !== '') p.set('dmin', state.dmin);
 		if (state.dmax !== '') p.set('dmax', state.dmax);
 		state.terms.forEach((id) => p.append('terms[]', id));
+		state.allCats.forEach((id) => p.append('all_cats[]', id));
 		state.notTerms.forEach((id) => p.append('not_terms[]', id));
 		p.set('sort', state.sort);
 		return p;
@@ -525,7 +695,7 @@
 	 */
 	function checkWindow(dir) {
 		if (state.winBusy || !state.els.length || state.pitch <= 0) return;
-		if (!$('viewer').hidden || !$('picker').hidden || !$('del').hidden || !$('settings').hidden || !$('folders').hidden) return;
+		if (!$('viewer').hidden || !$('picker').hidden || !$('del').hidden || !$('settings').hidden) return;
 		const vh = window.innerHeight, top = topbarHeight();
 		const first = state.els[0].getBoundingClientRect();
 		const last = state.els[state.els.length - 1].getBoundingClientRect();
@@ -622,13 +792,50 @@
 
 	const indexOf = (item) => state.items.findIndex((x) => x.id === item.id); // position in the window (it shifts as the window slides)
 
+	/** Short quality label from the shorter side, so portrait videos are named like landscape ones. */
+	function qualityLabel(w, h) {
+		const side = Math.min(w, h);
+		return side >= 2160 ? '4K' : side >= 1440 ? '1440p' : side >= 1080 ? '1080p' : side >= 720 ? '720p' : side >= 480 ? '480p' : 'SD';
+	}
+
+	/** Labels on a tile: file type top left, resolution (and video quality) top right, duration bottom left, date added and size bottom right, file name along the bottom. */
+	function tileCorners(item) {
+		const known = item.width && item.height;
+		const res = known ? [item.width + '×' + item.height, item.type === 'video' ? qualityLabel(item.width, item.height) : ''].filter(Boolean).join(' · ') : '';
+		const when = [item.added_at ? item.added_at.slice(0, 10) : '', formatSize(item.size)].filter(Boolean).join(' · ');
+		return [
+			el('span', { className: 'corner tl', title: 'File type' }, item.ext.toUpperCase()),
+			res ? el('span', { className: 'corner tr', title: 'Resolution' }, res) : null,
+			el('span', { className: 'corner br', title: 'Date added and file size' }, when),
+			el('div', { className: 'cap-in' }, item.name)];
+	}
+
+	/** The round play button at the right centre of a video card: opens the video in the player chosen in Settings. */
+	function quickPlayButton(item) {
+		return el('button', {
+			className: 'quickplay', type: 'button', title: 'Play now', 'aria-label': 'Play ' + item.name,
+			onclick: (e) => { e.stopPropagation(); quickPlay(item, e.currentTarget); },
+			ondblclick: (e) => e.stopPropagation(),
+		}, '▶');
+	}
+
+	function quickPlay(item, btn) {
+		const want = BA.player.get().quick;
+		const external = want === 'browser' ? null : players.find((p) => p.key === want) || players[0]; // a player that is not on this PC falls back to the first one
+		if (!external) {
+			window.open('play.php?id=' + item.id, '_blank', 'noopener');
+			return;
+		}
+		playNow([item.id], external, btn);
+	}
+
 	function makeTile(item) {
 		const box = el('div', { className: 'thumb' });
 		let badge = null;
 		if (item.type === 'image') {
 			box.append(el('img', { src: 'thumb.php?id=' + item.id, loading: 'lazy', alt: '', draggable: false, onerror: (e) => e.target.classList.add('broken') }));
 		} else {
-			badge = el('span', { className: 'badge' }, item.duration ? formatDuration(item.duration) : item.ext.toUpperCase());
+			badge = item.duration ? el('span', { className: 'badge' }, formatDuration(item.duration)) : null;
 			if (item.thumbs.length) {
 				attachScrub(box, item, badge);
 			} else {
@@ -637,7 +844,9 @@
 		}
 		box.append(
 			el('input', { type: 'checkbox', className: 'sel', title: 'Select (shift-click for a range)', onclick: (e) => { e.stopPropagation(); onSelect(indexOf(item), e.shiftKey, e.target.checked); } }),
+			...tileCorners(item),
 			badge,
+			item.type === 'video' && !item.is_missing ? quickPlayButton(item) : null,
 			item.is_missing ? el('span', { className: 'badge warn' }, 'Missing') : null,
 			el('span', { className: 'fav-badge', title: 'Favourite' }, '♥'));
 		const tile = el('div', {
@@ -650,8 +859,7 @@
 			},
 			ondblclick: () => { if (state.selected.size > 0) openViewer(state.start + indexOf(item)); },
 		},
-			box,
-			el('div', { className: 'cap' }, item.name));
+			box);
 		if (state.selected.has(item.id)) { // a tile rebuilt while selected (window slid back, or refreshed)
 			tile.classList.add('selected');
 			tile.querySelector('.sel').checked = true;
@@ -705,9 +913,14 @@
 	function renderGen() {
 		const s = gen.stats;
 		const box = $('tb');
-		box.hidden = !s || s.total === 0;
+		const todo = s ? s.pending + s.running + s.failed : 0;
+		const link = $('fb-prev');
+		link.hidden = !s || todo === 0 || !!gen.scope;
+		link.textContent = '\u2699 Previews (' + todo.toLocaleString() + ')';
+		link.title = todo.toLocaleString() + ' videos have no hover preview yet. Open Library tools to make them.';
+		box.hidden = !s || !gen.scope;
 		if (box.hidden) return;
-		const run = $('tb-run'), retry = $('tb-retry');
+		const run = $('tb-run');
 		const pct = gen.scope
 			? Math.round(((gen.scope.total - gen.scope.left) / gen.scope.total) * 100)
 			: (s.total ? Math.round((s.done / s.total) * 100) : 0);
@@ -715,7 +928,7 @@
 		$('tb-progress').hidden = !s.ffmpeg;
 		if (!s.ffmpeg) {
 			$('tb-text').textContent = "ffmpeg was not found, so video previews can't be made. Run tools\\get-ffmpeg.ps1 (or start.bat and answer Yes), or set FFMPEG_PATH in config.local.php, then reload.";
-			run.hidden = retry.hidden = true;
+			run.hidden = true;
 			return;
 		}
 		$('tb-text').classList.toggle('spin', gen.running);
@@ -725,12 +938,10 @@
 			? 'Selected videos: ' + (gen.scope.total - gen.scope.left) + ' of ' + gen.scope.total + ' done...'
 			: s.done.toLocaleString() + ' of ' + s.total.toLocaleString() + ' videos have previews'
 				+ (s.failed ? ' (' + s.failed + ' failed)' : '') + (gen.running ? ' - working...' : '');
-		run.hidden = !gen.running && s.pending + s.running === 0;
+		run.hidden = !gen.running;
 		run.textContent = gen.running ? (gen.stop ? 'Stopping...' : 'Stop') : 'Generate previews (' + (s.pending + s.running).toLocaleString() + ')';
 		run.disabled = gen.running && gen.stop;
 		run.classList.toggle('primary', !gen.running);
-		retry.hidden = gen.running || s.failed === 0;
-		retry.textContent = 'Retry ' + s.failed + ' failed';
 	}
 
 	async function loadGenStats() {
@@ -769,7 +980,7 @@
 	 */
 	async function generateFor(videos, force) {
 		if (gen.running) return toast('Preview generation is already running - stop it first.', true);
-		if (!gen.stats || !gen.stats.ffmpeg) return toast('ffmpeg was not found - see the "Video previews" panel in the sidebar.', true);
+		if (!gen.stats || !gen.stats.ffmpeg) return toast('ffmpeg was not found - see Configuration -> Library tools.', true);
 		gen.running = true;
 		gen.stop = false;
 		renderGen();
@@ -810,16 +1021,13 @@
 		}
 	}
 
-	async function retryFailedThumbs() {
-		try {
-			await api(LIB, { action: 'thumbs_retry' });
-			state.items.forEach((it) => { if (it.type === 'video' && it.thumb_status === 2) it.thumb_status = 0; });
-			await loadGenStats();
-			toggleGen();
-		} catch (e) { toast(e.message, true); }
-	}
-
 	// ---------------------------------------------------------------- selection + bulk
+
+	/** Opens the Auto tag page in a new tab for some files. The new tab gets a copy of sessionStorage, so this tab keeps its filters. */
+	function openAutoTag(kind, scope) {
+		try { sessionStorage.setItem('pixel-library.autotag', JSON.stringify(scope)); } catch (e) { return toast('Too many files to hand over - filter instead of selecting.', true); }
+		window.open('auto-tag/?scope=' + kind, '_blank');
+	}
 
 	function setSelected(i, on) { // i = position in the window
 		const item = state.items[i];
@@ -943,7 +1151,7 @@
 		});
 	}
 
-	// ---------------------------------------------------------------- permanent deletion
+	// ---------------------------------------------------------------- deleting files (they go to the Recycle Bin)
 
 	const del = { onConfirm: null };
 
@@ -951,13 +1159,13 @@
 	function openDeleteDialog(items, onConfirm) {
 		const n = items.length;
 		const total = items.reduce((sum, i) => sum + (i.size || 0), 0);
-		$('del-title').textContent = 'Delete ' + (n === 1 ? 'this file' : n.toLocaleString() + ' files') + ' permanently?';
+		$('del-title').textContent = 'Move ' + (n === 1 ? 'this file' : n.toLocaleString() + ' files') + ' to the Recycle Bin?';
 		$('del-body').replaceChildren(
-			el('p', {}, el('strong', {}, n === 1 ? 'This file' : 'These ' + n.toLocaleString() + ' files'), ' will be deleted from your computer (' + formatSize(total) + ').'),
+			el('p', {}, el('strong', {}, n === 1 ? 'This file' : 'These ' + n.toLocaleString() + ' files'), ' will be moved to the Recycle Bin (' + formatSize(total) + '), so you can still restore ' + (n === 1 ? 'it' : 'them') + ' from there.'),
 			el('ul', { className: 'del-list' },
 				items.slice(0, 6).map((i) => el('li', {}, i.name)),
 				n > 6 ? el('li', { className: 'muted' }, '...and ' + (n - 6).toLocaleString() + ' more') : null),
-			el('p', { className: 'del-warn' }, 'This cannot be undone. Files are NOT moved to the Recycle Bin. Their tags and previews are removed too.'));
+			el('p', { className: 'del-warn' }, 'Their library entries, tags and previews are removed. Emptying the Recycle Bin is what deletes them for good.'));
 		const needPhrase = n > 1;
 		$('del-phrase-wrap').hidden = !needPhrase;
 		$('del-phrase').value = '';
@@ -987,10 +1195,10 @@
 			}
 			const f = r.failed.length;
 			let msg = r.deleted || r.already_gone
-				? 'Deleted ' + r.deleted + ' file' + (r.deleted === 1 ? '' : 's') + ' from disk' + (r.bytes ? ' (' + formatSize(r.bytes) + ' freed)' : '')
-				: 'Nothing was deleted';
+				? 'Moved ' + r.deleted + ' file' + (r.deleted === 1 ? '' : 's') + ' to the Recycle Bin' + (r.bytes ? ' (' + formatSize(r.bytes) + ')' : '')
+				: 'Nothing was moved';
 			if (r.already_gone) msg += '; ' + r.already_gone + ' were already gone (entries cleaned up)';
-			if (f) msg += '. ' + f + ' could NOT be deleted and ' + (f === 1 ? 'was' : 'were') + ' kept: ' + r.failed.slice(0, 2).map((x) => x.name).join(', ') + (f > 2 ? ', ...' : '') + ' - ' + r.failed[0].reason;
+			if (f) msg += '. ' + f + ' could NOT be moved to the Recycle Bin and ' + (f === 1 ? 'was' : 'were') + ' kept: ' + r.failed.slice(0, 2).map((x) => x.name).join(', ') + (f > 2 ? ', ...' : '') + ' - ' + r.failed[0].reason;
 			toast(msg, f > 0);
 			if (viewerOpen && !$('viewer').hidden) (r.deleted || r.already_gone) ? closeViewer() : showViewer();
 			// the dialog closes now; the grid refreshes behind it (not awaited: nothing more to confirm)
@@ -1044,7 +1252,7 @@
 		updateLastButton();
 	}
 
-	/** Puts the highlight on the tile of the last opened file (if its tile is in the window) and refreshes the sidebar button. */
+	/** Puts the highlight on the tile of the last opened file (if its tile is in the window) and refreshes the button. */
 	function markLast() {
 		document.querySelectorAll('.tile.last').forEach((t) => { t.classList.remove('last', 'pulse'); const b = t.querySelector('.last-tag'); if (b) b.remove(); });
 		const i = state.items.findIndex((x) => x.id === state.lastId);
@@ -1074,6 +1282,16 @@
 		setTimeout(() => tile.classList.remove('pulse'), 2600);
 	}
 
+	/** Shown instead of a video the browser cannot play: why, and what can be done about it. */
+	function unplayable(item) {
+		return el('div', { className: 'v-unplayable' },
+			el('h3', {}, "This video can't be played in the browser"),
+			el('p', { className: 'muted' }, 'Its format is not supported by browsers (or the file is no longer at its saved location). You can open it in your video player, or make an MP4 copy that the browser can play. The original is never changed.'),
+			el('div', { className: 'set-foot' },
+				el('button', { className: 'btn primary', type: 'button', onclick: () => BA.convertDialog([item]) }, 'Make a playable copy...'),
+				el('button', { className: 'btn', type: 'button', onclick: (e) => quickPlay(item, e.currentTarget) }, 'Play in my player')));
+	}
+
 	/** The <video> of the viewer, set up from the player settings (Settings page): volume, mute, speed, autoplay, play-next. */
 	function playerVideo(item) {
 		const ps = BA.player.get();
@@ -1085,6 +1303,8 @@
 		// what you change inside the player becomes the new setting for every video (unless "update these" is switched off)
 		v.addEventListener('volumechange', () => { if (BA.player.get().remember) BA.player.save({ volume: v.volume, muted: v.muted }); });
 		v.addEventListener('ratechange', () => { if (BA.player.get().remember) BA.player.save({ speed: v.playbackRate }); });
+		// the browser cannot decode this file: say so, and offer a playable copy (or the player installed on this PC)
+		v.addEventListener('error', () => v.replaceWith(unplayable(item)));
 		v.addEventListener('ended', () => { if (BA.player.get().autoNext && state.view >= 0 && state.view < state.total - 1) stepViewer(1); });
 		return v;
 	}
@@ -1162,46 +1382,16 @@
 		const chip = (t) => {
 			const info = termById.get(t.id) || {};
 			return el('span', { className: 'chip' + (info.photo ? ' has-face' : '') },
-				el('a', { className: 'chip-link', href: 'tag-manager/?cat=' + t.category_id + '&open=' + t.id, title: 'Open the profile' },
-					info.photo ? faceEl(t.id, t.name, info.photo, info.full_name, 26) : null, t.name),
+				el('a', { className: 'chip-link', href: 'index.php?term=' + t.id, title: 'Show the files with this tag' },
+					info.photo ? faceEl(t.id, t.name, info.photo, 26) : null, t.name),
 				el('button', {
 					type: 'button', title: 'Remove', onclick: async () => {
 						try { await api(TAX, { action: 'unassign', media_ids: [id], term_ids: [t.id] }); await refresh(); } catch (e) { toast(e.message, true); }
 					},
 				}, '×'));
 		};
-		const sections = state.categories.map((cat) => {
-			const add = async (input, text) => { // text: names to add; omitted = take (and clear) what is in the box
-				const names = (text !== undefined ? text : input.value).split(',').map((s) => s.trim()).filter(Boolean);
-				if (!names.length) return;
-				if (text === undefined) input.value = '';
-				try {
-					await api(TAX, { action: 'assign_named', media_ids: [id], terms: { [cat.id]: names } });
-					await refresh();
-				} catch (e) { toast(e.message, true); }
-				const now = document.activeElement; // keep typing in this box (unless the user has deliberately moved on to another field)
-				if (input.isConnected && (now === document.body || now === input)) input.focus();
-			};
-			const chips = el('div', { className: 'chips' });
-			chipBoxes.set(cat.id, chips);
-			return el('div', { className: 'v-cat' },
-				el('h4', {}, cat.name),
-				chips,
-				el('input', {
-					type: 'text', list: 'dl-' + cat.id, placeholder: 'Add ' + cat.name.toLowerCase() + ' (Enter)', dataset: { cat: cat.id }, maxLength: 100,
-					onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); add(e.target); } },
-					oninput: (e) => { // typing (or pasting) a comma submits everything before the last comma; what follows stays in the box
-						const input = e.target;
-						if (e.isComposing || !input.value.includes(',')) return;
-						const cut = input.value.lastIndexOf(',');
-						const done = input.value.slice(0, cut);
-						input.value = input.value.slice(cut + 1).trimStart(); // clears the box (or leaves what was typed after the comma)
-						input.focus();
-						add(input, done);
-					},
-					onchange: (e) => add(e.target),
-				}));
-		});
+		const sections = state.categories.map((cat) => tagField(cat, id, () => terms, refresh, chipBoxes));
+		sections.push(keywordField(id, d.keywords));
 		drawChips();
 
 		// ---- head: name, heart, facts, location ----
@@ -1275,13 +1465,13 @@
 				el('summary', {}, 'More actions'),
 				el('div', { className: 'v-actions v-danger' },
 					el('button', { className: 'btn small danger', type: 'button', title: 'Takes it out of the library only - the file stays on your computer', onclick: async (e) => { if (await removeFromLibrary([id], e.currentTarget)) closeViewer(); } }, 'Remove from library'),
-					el('button', { className: 'btn small danger', type: 'button', title: 'PERMANENTLY deletes the file from your computer', onclick: () => deleteFromDisk([listItem]) }, 'Delete from disk'))));
+					el('button', { className: 'btn small danger', type: 'button', title: 'Moves the file to the Recycle Bin', onclick: () => deleteFromDisk([listItem]) }, 'Delete from disk'))));
 
 		panel.replaceChildren(
 			head,
 			el('div', { className: 'v-body' },
 				...sections,
-				...(state.categories.length ? [] : [el('p', { className: 'muted small' }, 'Create categories in the Tag Manager to start labelling.')])),
+				...(state.categories.length ? [] : [el('p', { className: 'muted small' }, 'Create categories on the Categories page to start labelling.')])),
 			foot);
 
 		if (state.focusCat !== null) {
@@ -1434,6 +1624,7 @@
 		$('set-page').value = settings.pageSize;
 		$('set-max').value = settings.maxShown;
 		$('set-whole').checked = settings.whole;
+		$('cols').value = String(settings.cols);
 		updateSettingsNote();
 		$('settings').hidden = false;
 		$('set-page').focus();
@@ -1445,8 +1636,9 @@
 	}
 
 	function saveSettings() {
-		settings = normalizeSettings({ pageSize: $('set-page').value, maxShown: $('set-max').value, whole: $('set-whole').checked, cols: settings.cols });
+		settings = normalizeSettings({ pageSize: $('set-page').value, maxShown: $('set-max').value, whole: $('set-whole').checked, cols: parseInt($('cols').value, 10) });
 		try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* not persisted, still applied */ }
+		applyColumns();
 		closeSettings();
 		toast('Display settings saved: ' + settings.pageSize + ' per scroll, up to ' + settings.maxShown + ' shown.');
 		loadItems();
@@ -1460,26 +1652,10 @@
 		$('cols').value = String(settings.cols);
 	}
 
-	function setColumns(n) {
-		settings = normalizeSettings({ ...settings, cols: n });
-		try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* not persisted, still applied */ }
-		applyColumns();
-		loadPlaylists();
-		realign(); // the rows are re-cut for the new column count around what you are looking at
-	}
-
 	async function applyUrlFilters() {
 		const p = new URLSearchParams(location.search);
 		for (const v of (p.get('term') || p.get('terms') || '').split(',')) {
 			if (Number(v) > 0) state.terms.add(Number(v));
-		}
-		const list = Number(p.get('list'));
-		if (list > 0) {
-			try {
-				const r = await api('api/actors.php?list_members=' + list);
-				r.term_ids.forEach((id) => state.terms.add(id));
-				if (!r.term_ids.length) toast('That talent list is empty.', true);
-			} catch (e) { toast(e.message, true); }
 		}
 	}
 
@@ -1489,73 +1665,174 @@
 		const lo = $('f-dmin').value, hi = $('f-dmax').value;
 		state.dmin = lo === '' ? '' : String(Math.max(0, Number(lo)) * 60); // the boxes are minutes, the server wants seconds
 		state.dmax = hi === '' ? '' : String(Math.max(0, Number(hi)) * 60);
-		loadItems(true);
+		filtersChanged();
 	}
 
-	// ---------------------------------------------------------------- folders / rescan
+	// ---------------------------------------------------------------- the viewer's tag boxes
+	//
+	// Enter, a comma or leaving the box only lists a name as "waiting"; nothing is saved until you press Save, and only the
+	// ticked names are. Waiting names are kept per file (until the page is reloaded), so changing file does not lose them.
 
-	const fmtWhen = (s) => (s ? s.replace('T', ' ').slice(0, 16) : 'never');
+	const waitingTags = new Map(); // "file id:category id" -> Map(lower-case name -> {name, on})
+	const KEY = 'api/keywords.php';
+	const SUGGEST_AFTER = 500; // ms without typing before suggestions are looked up
+	const SUGGEST_MAX = 8;
 
-	async function openFolders() {
-		$('folders').hidden = false;
-		await renderFolders();
+	/** A category's box: names are its tags. */
+	function tagField(cat, id, fileTerms, refresh, chipBoxes) {
+		const current = () => state.categories.find((c) => c.id === cat.id) || cat; // the tag list is reloaded after a save
+		const chips = el('div', { className: 'chips' });
+		chipBoxes.set(cat.id, chips);
+		return waitingField({
+			key: id + ':' + cat.id, title: cat.name, noun: 'tag', chips, dataset: { cat: cat.id },
+			onFile: (lower) => fileTerms().some((t) => t.category_id === cat.id && t.name.toLowerCase() === lower),
+			known: (lower) => current().terms.find((t) => t.name.toLowerCase() === lower),
+			markNew: true,
+			suggest: (q) => {
+				const rank = (t) => (t.name.toLowerCase().startsWith(q) ? 0 : 1);
+				return current().terms.filter((t) => t.name.toLowerCase().includes(q)).sort((a, b) => rank(a) - rank(b) || byName(a, b));
+			},
+			save: async (names) => {
+				await api(TAX, { action: 'assign_named', media_ids: [id], terms: { [cat.id]: names } });
+				await refresh();
+			},
+		});
 	}
 
-	async function renderFolders() {
-		let d;
-		try { d = await api('api/folders.php'); } catch (e) { toast(e.message, true); return; }
-		$('fo-list').replaceChildren(...(d.folders.length ? d.folders.map((f) => el('div', { className: 'fo-row' },
-			el('div', { className: 'fo-main' },
-				el('div', { className: 'fo-path', title: f.path }, f.path),
-				el('div', { className: 'muted small' },
-					f.files.toLocaleString() + ' files in the library  ·  scanned ' + fmtWhen(f.last_scan)
-					+ (f.last_found ? '  ·  found ' + f.last_found + ' new last time' : '') + (f.exists ? '' : '  ·  FOLDER NOT FOUND'))),
-			el('label', { className: 'check small', title: 'Look inside sub-folders too' },
-				el('input', { type: 'checkbox', checked: f.recursive, onchange: async (e) => { try { await api('api/folders.php', { action: 'recursive', id: f.id, recursive: e.target.checked }); } catch (err) { toast(err.message, true); } } }), 'sub-folders'),
-			el('button', { className: 'btn small', type: 'button', onclick: (e) => withLoading(e.currentTarget, () => rescanOne(f)) }, 'Rescan'),
-			el('button', { className: 'btn small danger', type: 'button', title: 'Stop remembering this folder (its files stay in the library)', onclick: async () => {
-				try { await api('api/folders.php', { action: 'forget', id: f.id }); renderFolders(); } catch (err) { toast(err.message, true); }
-			} }, 'Forget'))) : [el('p', { className: 'muted small' }, 'No folders remembered yet. Add files with "+ Add files", or type a path below, or pick one of the suggestions.')]));
-		$('fo-sugg-list').replaceChildren(...(d.suggestions.length ? d.suggestions.map((s) => el('div', { className: 'fo-row' },
-			el('div', { className: 'fo-main' }, el('div', { className: 'fo-path', title: s.path }, s.path), el('div', { className: 'muted small' }, s.files.toLocaleString() + ' files in the library')),
-			el('button', { className: 'btn small', type: 'button', onclick: (e) => withLoading(e.currentTarget, async () => { await registerFolder(s.path, false); }) }, 'Remember'))) : [el('p', { className: 'muted small' }, 'Nothing to suggest.')]));
+	/** The file's keywords: the same box, with its names looked up on the server. */
+	function keywordField(id, first) {
+		let have = first;
+		const chips = el('div', { className: 'chips' });
+		const reload = async () => {
+			have = (await api(LIB + '?id=' + id)).item.keywords;
+			draw();
+		};
+		const draw = () => chips.replaceChildren(...have.map((k) => el('span', { className: 'chip' }, k.name,
+			el('button', {
+				type: 'button', title: 'Remove', onclick: async () => {
+					try { await api(KEY, { action: 'remove', media_id: id, keyword_id: k.id }); await reload(); } catch (e) { toast(e.message, true); }
+				},
+			}, '×'))));
+		draw();
+		return waitingField({
+			key: id + ':keywords', title: 'Keywords', noun: 'keyword', chips, dataset: { keywords: '1' },
+			onFile: (lower) => have.some((k) => k.name.toLowerCase() === lower),
+			known: () => null,
+			suggest: async (q) => (await api(KEY + '?q=' + encodeURIComponent(q))).keywords,
+			save: async (names) => {
+				await api(KEY, { action: 'add', media_id: id, names });
+				await reload();
+			},
+		});
 	}
 
-	async function registerFolder(path, recursive) {
-		try {
-			await api('api/folders.php', { action: 'register', path, recursive });
-			toast('Folder remembered.');
-			await renderFolders();
-		} catch (e) { toast(e.message, true); }
-	}
+	function waitingField(field) {
+		const { key, chips, onFile } = field;
+		if (!waitingTags.has(key)) waitingTags.set(key, new Map());
+		const waiting = waitingTags.get(key);
+		const list = el('div', { className: 'chips waiting' });
+		const save = el('button', { className: 'btn small primary', type: 'button' });
+		const discard = el('button', { className: 'btn small', type: 'button' }, 'Discard');
+		const actions = el('div', { className: 'waiting-actions' }, save, discard);
+		const menu = el('div', { className: 'suggest', hidden: true });
+		const input = el('input', {
+			type: 'text', autocomplete: 'off', placeholder: 'Add ' + field.title.toLowerCase() + ' (Enter)', dataset: field.dataset, maxLength: 100,
+		});
 
-	function rememberFolder(e) {
-		e.preventDefault();
-		const path = $('fo-path').value.trim();
-		if (!path) return;
-		registerFolder(path, $('fo-rec').checked).then(() => { $('fo-path').value = ''; });
-	}
+		function draw() {
+			list.replaceChildren(...[...waiting].map(([lower, w]) => {
+				const isNew = field.markNew && !field.known(lower);
+				return el('label', { className: 'chip pick' + (w.on ? '' : ' off'), title: w.on ? 'Will be saved - untick to leave it out' : 'Will not be saved' },
+					el('input', { type: 'checkbox', checked: w.on, onchange: (e) => { w.on = e.target.checked; draw(); } }),
+					w.name, isNew ? el('span', { className: 'muted small' }, 'new') : null);
+			}));
+			const n = [...waiting.values()].filter((w) => w.on).length;
+			list.hidden = actions.hidden = !waiting.size;
+			save.textContent = 'Save ' + n + ' ' + field.noun + (n === 1 ? '' : 's');
+			save.disabled = !n;
+		}
 
-	function scanMessage(r) {
-		if (r.error) return r.path + ': ' + r.error;
-		return (r.found ? 'Found ' + r.found + ' new file' + (r.found === 1 ? '' : 's') : 'No new files') + ' in ' + r.path + (r.truncated ? ' (stopped at the limit - rescan to continue)' : '') + '.';
-	}
+		function queue(text) {
+			for (const name of text.split(',').map((s) => s.trim()).filter(Boolean)) {
+				const lower = name.toLowerCase();
+				if (onFile(lower) || waiting.has(lower)) continue;
+				const known = field.known(lower);
+				waiting.set(lower, { name: known ? known.name : name, on: true });
+			}
+			draw();
+		}
 
-	async function rescanOne(f) {
-		try {
-			const r = await api('api/folders.php', { action: 'scan', id: f.id });
-			toast(scanMessage(r), !!r.error);
-			await Promise.all([renderFolders(), loadItems(true), loadGenStats()]);
-		} catch (e) { toast(e.message, true); }
-	}
+		const take = () => { // everything in the box goes to the waiting list
+			const text = input.value;
+			input.value = '';
+			hide();
+			queue(text);
+		};
 
-	async function rescanAll() {
-		try {
-			const r = await api('api/folders.php', { action: 'scan_all' });
-			const bad = r.results.filter((x) => x.error).length;
-			toast((r.found ? 'Found ' + r.found + ' new file' + (r.found === 1 ? '' : 's') : 'No new files') + ' in ' + r.results.length + ' folder' + (r.results.length === 1 ? '' : 's') + (bad ? ' (' + bad + ' not found)' : '') + '.', bad > 0);
-			await Promise.all([renderFolders(), loadItems(true), loadGenStats()]);
-		} catch (e) { toast(e.message, true); }
+		// ---- suggestions: from the tags already loaded, only once typing has stopped ----
+		let timer = null;
+		let at = -1;
+		const hide = () => { clearTimeout(timer); menu.hidden = true; menu.replaceChildren(); at = -1; };
+		const choose = (name) => { input.value = ''; hide(); queue(name); input.focus(); };
+		const suggest = async () => {
+			const q = input.value.trim().toLowerCase();
+			if (!q || !input.isConnected || document.activeElement !== input) return;
+			let all;
+			try { all = await field.suggest(q); } catch (e) { return; }
+			if (input.value.trim().toLowerCase() !== q || document.activeElement !== input) return; // typed on while it was being looked up
+			const found = all.filter((t) => !onFile(t.name.toLowerCase()) && !waiting.has(t.name.toLowerCase())).slice(0, SUGGEST_MAX);
+			menu.replaceChildren(...found.map((t) => el('button', {
+				type: 'button', tabIndex: -1,
+				onmousedown: (e) => e.preventDefault(), // keeps the box focused, so what was typed is not queued as well
+				onclick: () => choose(t.name),
+			}, t.name, el('span', { className: 'muted small' }, t.count))));
+			menu.hidden = !found.length;
+			at = -1;
+		};
+		const move = (by) => {
+			const rows = [...menu.children];
+			at = (at + by + rows.length) % rows.length;
+			rows.forEach((r, i) => r.classList.toggle('on', i === at));
+			rows[at].scrollIntoView({ block: 'nearest' });
+		};
+
+		input.addEventListener('keydown', (e) => {
+			if (!menu.hidden && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); e.stopPropagation(); move(e.key === 'ArrowDown' ? 1 : -1); }
+			else if (!menu.hidden && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hide(); }
+			else if (e.key === 'Enter') {
+				e.preventDefault();
+				if (!menu.hidden && at >= 0) menu.children[at].click(); else take();
+			}
+		});
+		input.addEventListener('input', (e) => {
+			hide();
+			if (e.isComposing) return;
+			const cut = input.value.lastIndexOf(',');
+			if (cut >= 0) { // everything before the last comma is queued, what follows stays in the box
+				const done = input.value.slice(0, cut);
+				input.value = input.value.slice(cut + 1).trimStart();
+				queue(done);
+			}
+			if (input.value.trim()) timer = setTimeout(suggest, SUGGEST_AFTER);
+		});
+		input.addEventListener('blur', take);
+
+		save.addEventListener('mousedown', (e) => e.preventDefault()); // or leaving the box would move the button mid-click
+		save.addEventListener('click', () => withLoading(save, async () => {
+			take();
+			const names = [...waiting.values()].filter((w) => w.on).map((w) => w.name);
+			if (!names.length) return;
+			try {
+				await field.save(names);
+				waiting.clear();
+			} catch (e) { toast(e.message, true); }
+			draw();
+		}));
+		discard.addEventListener('mousedown', (e) => e.preventDefault());
+		discard.addEventListener('click', () => { input.value = ''; hide(); waiting.clear(); draw(); });
+
+		draw();
+		return el('div', { className: 'v-cat' }, el('h4', {}, field.title), chips, el('div', { className: 'suggest-wrap' }, input, menu), list, actions);
 	}
 
 	// ---------------------------------------------------------------- playlists (add files to one)
@@ -1585,6 +1862,7 @@
 
 	function renderBulkPlay() {
 		const vids = selectedVideos();
+		$('bulk-convert').hidden = !vids.length;
 		$('bulk-play').replaceChildren(...(vids.length ? players.map((pl) => el('button', {
 			className: 'btn small primary', type: 'button', title: 'Play the selected videos now, in the order you ticked them. Nothing is saved to your playlists.',
 			onclick: (e) => playNow(vids.map((v) => v.id), pl, e.currentTarget),
@@ -1620,62 +1898,39 @@
 	// ---------------------------------------------------------------- wiring
 
 	function init() {
-		$('q').addEventListener('input', debounce((e) => { state.q = e.target.value.trim(); loadItems(true); }, 250));
-		$('type').addEventListener('change', (e) => { state.type = e.target.value; loadItems(true); });
+		$('q').addEventListener('input', debounce((e) => { state.q = e.target.value.trim(); filtersChanged(); }, 250));
+		$('type').addEventListener('change', (e) => { state.type = e.target.value; filtersChanged(); });
 		$('sort').addEventListener('change', (e) => { state.sort = e.target.value; loadItems(true); });
-		$('f-untagged').addEventListener('change', (e) => { state.untagged = e.target.checked; loadItems(true); });
-		$('f-missing').addEventListener('change', (e) => { state.missing = e.target.checked; loadItems(true); });
 		$('f-dur').addEventListener('change', (e) => {
 			const v = e.target.value;
 			$('f-dur-custom').hidden = v !== 'custom';
 			if (v === 'custom') { applyCustomDuration(); return; }
 			const [lo, hi] = v ? v.split('-') : ['', ''];
 			state.dmin = lo; state.dmax = hi;
-			loadItems(true);
+			filtersChanged();
 		});
 		$('f-dmin').addEventListener('input', debounce(applyCustomDuration, 400));
 		$('f-dmax').addEventListener('input', debounce(applyCustomDuration, 400));
-		$('btn-folders').addEventListener('click', openFolders);
-		$('fm-close').addEventListener('click', closeFacetModal);
-		$('fm-done').addEventListener('click', closeFacetModal);
-		$('fm-q').addEventListener('input', renderFacetModal);
-		$('fm-all').addEventListener('click', () => { const m = fmMatches(); if (m) setTerms(m.terms, true); });
-		$('fm-none').addEventListener('click', () => { const m = fmMatches(); if (m) setTerms(m.terms, false); });
-		$('fo-close').addEventListener('click', () => { $('folders').hidden = true; });
-		$('fo-form').addEventListener('submit', rememberFolder);
-		$('fo-scan-all').addEventListener('click', () => withLoading($('fo-scan-all'), rescanAll));
-		$('bulk-pl-add').addEventListener('click', () => withLoading($('bulk-pl-add'), () => addToPlaylist($('bulk-pl').value, [...state.selected.keys()])));
-		$('f-fav').addEventListener('change', (e) => { state.favorite = e.target.checked; loadItems(true); });
-		$('f-nothumbs').addEventListener('change', (e) => { state.nothumbs = e.target.checked; loadItems(true); });
+		new ResizeObserver(() => document.documentElement.style.setProperty('--fbar-h', $('sbars').offsetHeight + 'px')).observe($('sbars'));
+		$('fb-open').addEventListener('click', openPanel);
+		$('fp-search').addEventListener('input', (e) => { panel.text = e.target.value; searchPanel(); });
+		$('fp-scope').addEventListener('change', (e) => { panel.scope = e.target.value; applyScope(); });
+		$('fb-clear').addEventListener('click', clearAll);
+		$('fp-close').addEventListener('click', closePanel);
+		$('fp-done').addEventListener('click', closePanel);
+		$('fp-clear').addEventListener('click', clearAll);
+		$('fpanel').addEventListener('click', (e) => { if (e.target === $('fpanel')) closePanel(); });
+			$('bulk-pl-add').addEventListener('click', () => withLoading($('bulk-pl-add'), () => addToPlaylist($('bulk-pl').value, [...state.selected.keys()])));
 		$('btn-last').addEventListener('click', goToLast);
-		$('btn-clear').addEventListener('click', () => {
-			forgetLast();
-			Object.assign(state, { q: '', type: '', untagged: false, missing: false, nothumbs: false, favorite: false, dmin: '', dmax: '' });
-			$('f-dur').value = ''; $('f-dur-custom').hidden = true; $('f-dmin').value = ''; $('f-dmax').value = '';
-			state.terms.clear();
-			state.notTerms.clear(); state.facetText.clear();
-			$('q').value = ''; $('type').value = ''; $('f-untagged').checked = false; $('f-missing').checked = false; $('f-nothumbs').checked = false; $('f-fav').checked = false;
-			refreshFacets();
-			loadItems(true);
-		});
-		$('btn-check').addEventListener('click', () => withLoading($('btn-check'), async () => {
-			try {
-				const r = await api(LIB, { action: 'check' });
-				toast('Checked ' + r.checked + ' files: ' + r.missing + ' missing' + (r.newly_missing ? ' (' + r.newly_missing + ' newly)' : '') + (r.restored ? ', ' + r.restored + ' found again' : '') + '.');
-				loadItems(true);
-			} catch (e) { toast(e.message, true); }
-		}));
-
 		window.addEventListener('scroll', onScroll, { passive: true });
 		window.addEventListener('resize', debounce(realign, 150));
 
-		$('cols').addEventListener('change', (e) => setColumns(parseInt(e.target.value, 10)));
 		$('btn-settings').addEventListener('click', openSettings);
 		$('set-close').addEventListener('click', closeSettings);
 		$('set-cancel').addEventListener('click', closeSettings);
 		$('set-page').addEventListener('input', updateSettingsNote);
 		$('set-max').addEventListener('input', updateSettingsNote);
-		$('set-reset').addEventListener('click', () => { $('set-page').value = 50; $('set-max').value = 100; $('set-whole').checked = false; updateSettingsNote(); });
+		$('set-reset').addEventListener('click', () => { $('set-page').value = 50; $('set-max').value = 100; $('set-whole').checked = false; $('cols').value = '0'; updateSettingsNote(); });
 		$('set-form').addEventListener('submit', (e) => { e.preventDefault(); saveSettings(); });
 
 		$('bulk-all').addEventListener('click', () => { state.items.forEach((_, i) => setSelected(i, true)); updateBulk(); });
@@ -1690,6 +1945,7 @@
 		$('bulk-unapply').addEventListener('click', () => bulkTag(true));
 		$('bulk-term').addEventListener('keydown', (e) => { if (e.key === 'Enter') bulkTag(false); });
 		$('bulk-thumbs').addEventListener('click', generateSelected);
+		$('bulk-autotag').addEventListener('click', () => openAutoTag('selected', { ids: [...state.selected.keys()], category: Number($('bulk-cat').value) }));
 		$('bulk-delete').addEventListener('click', () => removeFromLibrary([...state.selected.keys()], $('bulk-delete')));
 		$('bulk-purge').addEventListener('click', () => deleteFromDisk([...state.selected.values()]));
 
@@ -1707,6 +1963,7 @@
 		$('v-next').addEventListener('click', () => stepViewer(1));
 
 		$('btn-add').addEventListener('click', openPicker);
+		$('bulk-convert').addEventListener('click', () => BA.convertDialog(selectedVideos()));
 		$('p-close').addEventListener('click', closePicker);
 		$('p-cancel').addEventListener('click', closePicker);
 		$('p-up').addEventListener('click', () => pickerGo(picker.parent || ''));
@@ -1716,12 +1973,8 @@
 
 		document.addEventListener('keydown', (e) => {
 			const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
-			if (!$('facet-modal').hidden) { // the "all terms" dialog is modal: only it reacts
-				if (e.key === 'Escape') closeFacetModal();
-				return;
-			}
-			if (!$('folders').hidden) { // the folders dialog is modal too
-				if (e.key === 'Escape') $('folders').hidden = true;
+			if (!$('fpanel').hidden) { // the filters panel is modal: only it reacts
+				if (e.key === 'Escape') closePanel();
 				return;
 			}
 			if (!$('settings').hidden) { // the settings dialog is modal: only it reacts
@@ -1751,9 +2004,8 @@
 		applyColumns();
 		loadPlaylists();
 		$('tb-run').addEventListener('click', toggleGen);
-		$('tb-retry').addEventListener('click', retryFailedThumbs);
 		loadGenStats();
-		// links from the Actors page: index.php?term=ID  or  ?terms=1,2  or  ?list=ID (everyone on a talent list)
+		// links from the Actors page: index.php?term=ID  or  ?terms=1,2
 		applyUrlFilters().finally(() => {
 			loadTaxonomy().catch((e) => toast(e.message, true));
 			loadItems(true);

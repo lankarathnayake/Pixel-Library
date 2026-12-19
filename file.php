@@ -5,6 +5,16 @@
  */
 require_once __DIR__ . '/common/bootstrap.php';
 
+if (isset($_GET['copy'])) { // a finished playable copy that is not in the library yet (Library tools > Playable copies)
+	$copy = Converter::copyPath((int) $_GET['copy']);
+	if ($copy === null) {
+		http_response_code(404);
+		exit('Not found.');
+	}
+	FileStreamer::send($copy, 'video/mp4');
+	exit;
+}
+
 $row = Library::find((int) ($_GET['id'] ?? 0));
 $kind = $row ? MediaTypes::forExisting($row['path'], $row['type']) : null;
 if ($row === null || $kind === null) {

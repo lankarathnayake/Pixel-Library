@@ -136,10 +136,23 @@
 		$('p-autoplay').checked = s.autoplay;
 		$('p-autonext').checked = s.autoNext;
 		$('p-remember').checked = s.remember;
+		if ($('p-quick').options.length) $('p-quick').value = [...$('p-quick').options].some((o) => o.value === s.quick) ? s.quick : '';
+	}
+
+	async function fillQuick() {
+		let found = [];
+		try { found = (await api('api/playlists.php')).players; } catch (e) { /* the list just has the browser */ }
+		$('p-quick').replaceChildren(
+			el('option', { value: '' }, found.length ? 'The first player found (' + found[0].name + ')' : 'This browser (no player found on this computer)'),
+			...found.map((p) => el('option', { value: p.key }, p.name)),
+			el('option', { value: 'browser' }, 'This browser, in a new tab'));
+		showPlayer();
 	}
 
 	function initPlayer() {
 		showPlayer();
+		fillQuick();
+		$('p-quick').addEventListener('change', (e) => { BA.player.save({ quick: e.target.value }); toast('Quick play will use ' + e.target.selectedOptions[0].textContent + '.'); });
 		const saved = () => toast('Player settings saved. They apply the next time a video opens.');
 		$('p-volume').addEventListener('input', (e) => { $('p-volume-out').textContent = e.target.value + '%'; });
 		$('p-volume').addEventListener('change', (e) => { BA.player.save({ volume: Number(e.target.value) / 100 }); saved(); });

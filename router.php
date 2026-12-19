@@ -27,7 +27,7 @@ if (strpbrk($uriPath, "\0:") !== false) { // NUL bytes, drive letters, NTFS stre
 }
 
 // Pages that live in a folder as its index.php. The address needs the closing slash.
-$folders = 'tag-manager|playlists|settings|duplicates';
+$folders = 'playlists|settings|duplicates|auto-tag|home|categories|tags|configuration|library-tools|tag-settings';
 if (preg_match("#^/($folders)(/?)$#", $uriPath, $m)) {
 	if ($m[2] === '/') {
 		return false;

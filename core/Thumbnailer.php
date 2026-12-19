@@ -25,7 +25,42 @@ class Thumbnailer {
 		return self::make($row['path'], $row['ext'], $cache) ? $cache : null;
 	}
 
-	private static function make(string $src, string $ext, string $dest): bool {
+	private const TINY = 128; // shorter side of the small copy of a tag / category picture (26px on the card, about 118px when hovered)
+
+	private static function tinyPath(string $name): string {
+		return self::dir() . '/tiny/' . pathinfo($name, PATHINFO_FILENAME) . '_' . self::TINY . '.jpg'; // the size is in the name, so changing it makes fresh copies
+	}
+
+	/**
+	 * A small JPEG copy of a stored tag / category picture, for the little round chips on cards. The stored name changes
+	 * on every upload, so a cached copy is never stale. Falls back to the original when it can't be made.
+	 * @param array{path:string, mime:string} $file
+	 * @return array{path:string, mime:string}
+	 */
+	public static function tiny(array $file): array {
+		if (!self::available()) {
+			return $file;
+		}
+		$name = basename($file['path']);
+		$cache = self::tinyPath($name);
+		if (!is_file($cache)) {
+			if (!is_dir(dirname($cache))) {
+				@mkdir(dirname($cache), 0777, true);
+			}
+			if (!self::make($file['path'], strtolower(pathinfo($name, PATHINFO_EXTENSION)), $cache, self::TINY, true)) {
+				return $file;
+			}
+		}
+		return ['path' => $cache, 'mime' => 'image/jpeg'];
+	}
+
+	public static function forgetTiny(string $name): void {
+		foreach (glob(self::dir() . '/tiny/' . pathinfo($name, PATHINFO_FILENAME) . '_*.jpg') ?: [] as $f) {
+			@unlink($f);
+		}
+	}
+
+	private static function make(string $src, string $ext, string $dest, int $size = THUMB_SIZE, bool $shortSide = false): bool {
 		$dim = @getimagesize($src);
 		if (!$dim || $dim[0] * $dim[1] > self::MAX_PIXELS) {
 			return false;
@@ -57,7 +92,7 @@ class Thumbnailer {
 
 		$w = imagesx($img);
 		$h = imagesy($img);
-		$scale = min(1, THUMB_SIZE / max($w, $h));
+		$scale = min(1, $size / ($shortSide ? min($w, $h) : max($w, $h)));
 		$tw = max(1, (int) round($w * $scale));
 		$th = max(1, (int) round($h * $scale));
 		$out = imagecreatetruecolor($tw, $th);

@@ -49,7 +49,9 @@ CREATE TABLE media_thumb (
 CREATE TABLE category (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,
 	name        TEXT NOT NULL COLLATE UNICODE_CI UNIQUE,
-	created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+	created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+	photo       TEXT, -- picture of the Home card: a file name in storage/actors
+	placeholder TEXT  -- shown for this category's tags that have no photo
 );
 
 -- A label inside a category: the tag "beach", the actor "Jane Doe".
@@ -58,6 +60,9 @@ CREATE TABLE term (
 	category_id  INTEGER NOT NULL REFERENCES category (id) ON DELETE CASCADE,
 	name         TEXT NOT NULL COLLATE UNICODE_CI,
 	created_at   TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+	sort_order   INTEGER, -- where the tag's little picture goes on cards; empty = after the tags that have a number
+	rating       INTEGER, -- 0.5 to 3 stars; empty = not rated
+	last_file_at TEXT,    -- when a file last got this tag (set by the trigger on media_term)
 	UNIQUE (category_id, name)
 );
 
@@ -68,23 +73,25 @@ CREATE TABLE media_term (
 	PRIMARY KEY (media_id, term_id)
 );
 CREATE INDEX idx_media_term_term ON media_term (term_id);
+CREATE TRIGGER trg_media_term_last_file AFTER INSERT ON media_term BEGIN
+	UPDATE term SET last_file_at = datetime('now', 'localtime') WHERE id = NEW.term_id;
+END;
 
--- Actor profiles: details, star rating, custom text fields and talent lists.
+-- Actor profiles: photo and notes (custom text fields are below).
 CREATE TABLE actor_profile (
 	term_id    INTEGER PRIMARY KEY REFERENCES term (id) ON DELETE CASCADE,
-	full_name  TEXT NULL,
-	dob        TEXT NULL,                            -- date of birth, YYYY-MM-DD (age is worked out from it)
-	rating     INTEGER NULL,                         -- 1-5 stars, NULL = not rated
 	notes      TEXT NULL,
 	photo      TEXT NULL                             -- stored file name under storage/actors/ (NULL = no photo)
 );
 
--- A custom text field you define once ("Nationality", "Height", ...); every profile then has it.
+-- A custom text field ("Nationality", "Height", ...) that the profiles of one category have (NULL = of every category).
 CREATE TABLE field_def (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,
-	name        TEXT NOT NULL COLLATE UNICODE_CI UNIQUE,
+	name        TEXT NOT NULL COLLATE UNICODE_CI,
 	is_long     INTEGER NOT NULL DEFAULT 0,          -- 1 = multi-line text box
-	created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+	created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+	category_id INTEGER NULL REFERENCES category (id) ON DELETE CASCADE,
+	UNIQUE (category_id, name)
 );
 
 CREATE TABLE actor_field_value (
@@ -94,20 +101,6 @@ CREATE TABLE actor_field_value (
 	PRIMARY KEY (term_id, field_id)
 );
 CREATE INDEX idx_afv_field ON actor_field_value (field_id);
-
--- Talent lists: named collections such as "Favourites" or "To watch". An actor can be on any number of them.
-CREATE TABLE talent_list (
-	id          INTEGER PRIMARY KEY AUTOINCREMENT,
-	name        TEXT NOT NULL COLLATE UNICODE_CI UNIQUE,
-	created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-);
-
-CREATE TABLE talent_list_actor (
-	list_id  INTEGER NOT NULL REFERENCES talent_list (id) ON DELETE CASCADE,
-	term_id  INTEGER NOT NULL REFERENCES term (id) ON DELETE CASCADE,
-	PRIMARY KEY (list_id, term_id)
-);
-CREATE INDEX idx_tla_term ON talent_list_actor (term_id);
 
 -- Folders you added, so they can be rescanned for new files.
 CREATE TABLE library_folder (
@@ -160,4 +153,83 @@ CREATE TABLE term_binding (
 	PRIMARY KEY (term_id, bound_term_id)
 );
 
-PRAGMA user_version = 8;
+-- Profile tags: tags shown on term_id's card. Display only - they are never added to files.
+CREATE TABLE term_profile_tag (
+	term_id          INTEGER NOT NULL REFERENCES term (id) ON DELETE CASCADE,
+	profile_term_id  INTEGER NOT NULL REFERENCES term (id) ON DELETE CASCADE,
+	PRIMARY KEY (term_id, profile_term_id)
+);
+
+-- Corner tags ("Tag card info II" by default): shown down the top left of term_id's card. Like bound tags, adding term_id to a file also adds them.
+CREATE TABLE term_corner_tag (
+	term_id         INTEGER NOT NULL REFERENCES term (id) ON DELETE CASCADE,
+	corner_term_id  INTEGER NOT NULL REFERENCES term (id) ON DELETE CASCADE,
+	PRIMARY KEY (term_id, corner_term_id)
+);
+
+-- Tag card info IV: tags shown down the top right of term_id's card. Display only.
+CREATE TABLE term_info4_tag (
+	term_id        INTEGER NOT NULL REFERENCES term (id) ON DELETE CASCADE,
+	info4_term_id  INTEGER NOT NULL REFERENCES term (id) ON DELETE CASCADE,
+	PRIMARY KEY (term_id, info4_term_id)
+);
+
+-- Tag info V: tags added to files with term_id, never shown on its card.
+CREATE TABLE term_info5_tag (
+	term_id        INTEGER NOT NULL REFERENCES term (id) ON DELETE CASCADE,
+	info5_term_id  INTEGER NOT NULL REFERENCES term (id) ON DELETE CASCADE,
+	PRIMARY KEY (term_id, info5_term_id)
+);
+
+-- System-wide settings (name -> value).
+CREATE TABLE app_setting (
+	name   TEXT PRIMARY KEY,
+	value  TEXT NOT NULL
+);
+
+-- Which categories a Tags-page filter shows in (no rows for a filter = every category).
+CREATE TABLE filter_category (
+	filter       TEXT NOT NULL,
+	category_id  INTEGER NOT NULL REFERENCES category (id) ON DELETE CASCADE,
+	PRIMARY KEY (filter, category_id)
+);
+
+-- Keywords that describe a file (searched by the library's search box; not tags).
+CREATE TABLE keyword (
+	id    INTEGER PRIMARY KEY AUTOINCREMENT,
+	name  TEXT NOT NULL COLLATE UNICODE_CI UNIQUE
+);
+CREATE TABLE media_keyword (
+	media_id    INTEGER NOT NULL REFERENCES media (id) ON DELETE CASCADE,
+	keyword_id  INTEGER NOT NULL REFERENCES keyword (id) ON DELETE CASCADE,
+	PRIMARY KEY (media_id, keyword_id)
+);
+CREATE INDEX idx_media_keyword_keyword ON media_keyword (keyword_id);
+
+-- Copies of videos made by "Make a playable copy": one row per request. The original file is never touched.
+CREATE TABLE convert_job (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	media_id    INTEGER NOT NULL REFERENCES media (id) ON DELETE CASCADE,
+	original_name TEXT NOT NULL DEFAULT '',        -- the original as it was when queued (the library entry may point to the copy later)
+	original_path TEXT NOT NULL DEFAULT '',
+	original_size INTEGER NOT NULL DEFAULT 0,
+	auto_use    INTEGER NOT NULL DEFAULT 0,       -- 1 = when the copy checks out, the library uses it and the original goes to the Recycle Bin
+	status      TEXT NOT NULL DEFAULT 'queued',   -- queued, running, done, failed, cancelled
+	quality     TEXT NOT NULL DEFAULT 'fast',     -- fast (graphics card) or best (CPU, slower)
+	dest_dir    TEXT NOT NULL DEFAULT '',         -- '' = next to the original
+	dest_path   TEXT NULL,                        -- the new file, once done
+	how         TEXT NULL,                        -- copy (new container only), audio (audio converted) or video (re-encoded)
+	progress    REAL NOT NULL DEFAULT 0,          -- 0..1
+	error       TEXT NULL,
+	out_size    INTEGER NULL,
+	original_facts TEXT NULL,                     -- the original's details (JSON), kept one day after it went to the Recycle Bin
+	original_facts_until TEXT NULL,               -- when those details are dropped
+	resolution  TEXT NULL,                        -- what was done with the finished copy: used, added or discarded
+	created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+	started_at  TEXT NULL,
+	finished_at TEXT NULL
+);
+CREATE INDEX idx_convert_job_status ON convert_job (status);
+CREATE INDEX idx_convert_job_media ON convert_job (media_id);
+
+PRAGMA user_version = 20;

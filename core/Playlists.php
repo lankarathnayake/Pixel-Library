@@ -20,6 +20,17 @@ class Playlists {
 		return array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'items' => (int) $r['items'], 'duration' => (float) $r['duration']], $rows);
 	}
 
+	/** The videos carrying a tag, or any tag of a category, by name. Missing files are left in: "Play now" skips them itself. */
+	public static function videosOf(string $kind, int $id): array {
+		if ($kind !== 'term' && $kind !== 'category') {
+			throw new ApiException('Unknown kind.');
+		}
+		$where = $kind === 'term' ? 'mt.term_id = ?' : 'mt.term_id IN (SELECT id FROM term WHERE category_id = ?)';
+		$st = Db::pdo()->prepare("SELECT m.id FROM media m WHERE m.type = 'video' AND EXISTS (SELECT 1 FROM media_term mt WHERE mt.media_id = m.id AND $where) ORDER BY m.name, m.id");
+		$st->execute([$id]);
+		return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+	}
+
 	public static function create($name, array $mediaIds = []): int {
 		$name = Taxonomy::cleanName($name);
 		$pdo = Db::pdo();

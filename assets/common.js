@@ -115,13 +115,13 @@
 	// Where an actor is shown by name, an actor WITH a photo gets a small round photo beside the name; hovering the photo shows
 	// a card with the big photo and the name (and full name). Anything with data-hover-src gets the card.
 
-	const photoUrl = (termId, photo) => 'photo.php?id=' + termId + '&v=' + encodeURIComponent(photo); // the name changes on every upload
+	const photoUrl = (termId, photo, small) => 'photo.php?id=' + termId + '&v=' + encodeURIComponent(photo) + (small ? '&small=128' : ''); // the name changes on every upload
 
-	function faceEl(termId, name, photo, fullName, size) {
+	function faceEl(termId, name, photo, size) {
 		return el('img', {
 			className: 'face', src: photoUrl(termId, photo), alt: '', loading: 'lazy', draggable: false,
 			style: size ? { width: size + 'px', height: size + 'px' } : null,
-			dataset: { hoverSrc: photoUrl(termId, photo), hoverName: name, hoverSub: fullName || '' },
+			dataset: { hoverSrc: photoUrl(termId, photo), hoverName: name, hoverSub: '' },
 		});
 	}
 
@@ -180,6 +180,7 @@
 			autoplay: bool(s.autoplay, PLAYER_DEFAULTS.autoplay),
 			autoNext: bool(s.autoNext, PLAYER_DEFAULTS.autoNext),
 			remember: bool(s.remember, PLAYER_DEFAULTS.remember),
+			quick: typeof s.quick === 'string' ? s.quick.slice(0, 30) : '', // what the quick play button on a library card opens: '' = first player found, 'browser', or a player key
 		};
 	}
 
@@ -200,22 +201,57 @@
 		},
 	};
 
-	// ---- bound tags: the dialog used by the Tag Manager ----
+	// ---- bound tags: the bind dialog opened from a tag's gear ----
 	/** Pick the terms that come along with `term`. `categories` is the tree from api/taxonomy.php; `onSaved` reloads the page's list. */
-	function openBind(categories, term, onSaved) {
+	function openBind(categories, term, onSaved, kind) {
+		const corner = kind === 'corner';
+		const profile = kind === 'profile';
+		const info5 = kind === 'info5';
+		const info4 = kind === 'info4'; // only profile is display only; bound, corner, info IV and info V tags follow the tag onto files
+		const showOnly = profile;
+		const here = corner ? 'corner' : info5 ? 'info5' : info4 ? 'info4' : profile ? 'profile' : 'bound';
+		const name = labels[here];
 		const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 		const plural = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
 		const allTerms = categories.flatMap((c) => c.terms);
-		const picked = new Set(term.bound);
+		const picked = new Set(term[here] || []);
 		const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
 		const onKey = (e) => { if (e.key === 'Escape') close(); };
 		const list = el('div', { className: 'dialog-scroll bind-list' });
 		const search = el('input', { type: 'search', placeholder: 'Search tags...', autocomplete: 'off', oninput: () => draw() });
-		const chosen = el('p', { className: 'small merge-summary' });
+		const chosen = el('div', { className: 'bind-chosen' });
 
+		/** Moves one tag to another kind right away (saved), and drops it from this list. */
+		async function moveTo(t, to) {
+			try {
+				const r = await api('api/taxonomy.php', { action: 'move_link', id: term.id, tag_id: t.id, from: here, to });
+				picked.delete(t.id);
+				term[here] = (term[here] || []).filter((x) => x !== t.id);
+				term[to] = [...(term[to] || []), t.id];
+				summarize();
+				draw();
+				toast('Moved "' + t.name + '" to ' + labels[to] + '.' + (r.files ? ' Added it to ' + plural(r.files, 'file') + ' that already had "' + term.name + '".' : ''));
+				await onSaved();
+			} catch (err) { toast(err.message, true); }
+		}
+
+		/** The tags added so far, on top, each with a x to take it off again and a list to move it to another kind. */
 		function summarize() {
-			const names = allTerms.filter((t) => picked.has(t.id)).map((t) => t.name);
-			chosen.textContent = names.length ? 'Adding "' + term.name + '" also adds: ' + names.join(', ') : 'Nothing bound to "' + term.name + '".';
+			const added = allTerms.filter((t) => picked.has(t.id)).sort(byName);
+			const remove = (t) => () => { picked.delete(t.id); summarize(); draw(); };
+			const others = ['bound', 'corner', 'info4', 'info5', 'profile'].filter((k) => k !== here);
+			const mover = (t) => {
+				if (!(term[here] || []).includes(t.id)) return null; // only a saved tag can be moved; an unsaved one is just unticked
+				const sel = el('select', { className: 'bind-move', title: 'Move to another kind', onchange: () => { const to = sel.value; sel.value = ''; if (to) moveTo(t, to); } },
+					el('option', { value: '' }, 'Move to...'), ...others.map((k) => el('option', { value: k }, labels[k])));
+				return sel;
+			};
+			chosen.replaceChildren(
+				el('div', { className: 'bind-chosen-head' }, added.length ? 'Added (' + added.length + ')' : 'None added yet'),
+				...(added.length ? [el('div', { className: 'bind-chips' }, ...added.map((t) => el('span', { className: 'bind-chip', title: t.name },
+					el('span', { className: 'bind-chip-name' }, t.name),
+					mover(t),
+					el('button', { type: 'button', 'aria-label': 'Remove ' + t.name, title: 'Remove', onclick: remove(t) }, '×'))))] : []));
 		}
 
 		function draw() {
@@ -233,21 +269,31 @@
 			className: 'btn primary', type: 'button',
 			onclick: (e) => withLoading(e.currentTarget, async () => {
 				try {
-					const r = await api('api/taxonomy.php', { action: 'term_bind', id: term.id, bound_ids: [...picked] });
+					const r = corner
+						? await api('api/taxonomy.php', { action: 'term_corner', id: term.id, corner_ids: [...picked] })
+						: info5
+							? await api('api/taxonomy.php', { action: 'term_info5', id: term.id, info5_ids: [...picked] })
+						: info4
+							? await api('api/taxonomy.php', { action: 'term_info4', id: term.id, info4_ids: [...picked] })
+						: profile
+							? await api('api/taxonomy.php', { action: 'term_profile', id: term.id, profile_ids: [...picked] })
+							: await api('api/taxonomy.php', { action: 'term_bind', id: term.id, bound_ids: [...picked] });
 					close();
 					await onSaved();
-					toast('Saved.' + (r.files ? ' Added the bound tags to ' + plural(r.files, 'file') + ' that already had "' + term.name + '".' : ''));
+					toast('Saved.' + (r.files ? ' Added the ' + lower(name) + ' to ' + plural(r.files, 'file') + ' that already had "' + term.name + '".' : ''));
 				} catch (err) { toast(err.message, true); }
 			}),
 		}, 'Save');
 
 		const overlay = el('div', { className: 'modal picker', onclick: (e) => { if (e.target === overlay) close(); } },
 			el('div', { className: 'dialog merge-dialog bind-dialog' },
-				el('div', { className: 'dialog-head' }, el('h2', {}, 'Tags bound to "' + term.name + '"'), el('button', { className: 'close-x', type: 'button', 'aria-label': 'Close', onclick: close }, '×')),
-				el('p', { className: 'hint' }, 'Ticked tags are added automatically whenever "' + term.name + '" is added to a file.'
-					+ (term.count ? ' Saving also adds them to the ' + plural(term.count, 'file') + ' that already ' + (term.count === 1 ? 'has' : 'have') + ' it.' : '')
-					+ ' Removing "' + term.name + '" from a file removes them too.'),
-				search, list, chosen,
+				el('div', { className: 'dialog-head' }, el('h2', {}, name + ' of "' + term.name + '"'), el('button', { className: 'close-x', type: 'button', 'aria-label': 'Close', onclick: close }, '×')),
+				el('p', { className: 'hint' }, showOnly
+					? 'Ticked tags are shown on the card of "' + term.name + '" (' + 'bottom right' + '). They are only a description: nothing is added to any file.'
+					: 'Ticked tags are added automatically whenever "' + term.name + '" is added to a file' + (corner ? ' (and shown at the top left of its card).' : info4 ? ' (and shown at the top right of its card).' : info5 ? ' (and shown as a small row above its name).' : '.')
+						+ (term.count ? ' Saving also adds them to the ' + plural(term.count, 'file') + ' that already ' + (term.count === 1 ? 'has' : 'have') + ' it.' : '')
+						+ ' Removing "' + term.name + '" from a file removes them too.'),
+				chosen, search, list,
 				el('div', { className: 'dialog-foot' }, el('button', { className: 'btn', type: 'button', onclick: close }, 'Cancel'), save)));
 		document.body.append(overlay);
 		document.addEventListener('keydown', onKey);
@@ -256,5 +302,53 @@
 		search.focus();
 	}
 
-	window.BA = { api, el, toast, formatSize, formatDuration, debounce, withLoading, faceEl, photoUrl, player, openBind };
+	const categoryPicture = (id, stored, kind, small) => 'api/category_photo.php?id=' + id + '&kind=' + (kind || 'photo') + '&v=' + encodeURIComponent(stored) + (small ? '&small=128' : ''); // new name on every upload
+
+	/**
+	 * A picture with upload / drop / remove, saved straight away. `url` takes the multipart POST with `fields`;
+	 * `src()` is the current picture or null; `changed(storedName|null)` runs after a save.
+	 */
+	function picturePicker({ url, fields, src, letter, hint, changed }) {
+		const view = el('div', { className: 'photo', title: 'Drop an image here' });
+		const file = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/gif,image/webp', hidden: true });
+		const upload = el('button', { className: 'btn small', type: 'button', onclick: () => file.click() }, 'Upload...');
+		const remove = el('button', { className: 'btn small', type: 'button', onclick: () => send({ action: 'remove' }, remove) }, 'Remove');
+		const show = () => {
+			const now = src();
+			view.replaceChildren(now ? el('img', { className: 'avatar big', src: now, alt: '' }) : el('span', { className: 'avatar ph big' }, [...letter][0].toUpperCase()));
+			remove.disabled = !now;
+		};
+		const send = (extra, button) => withLoading(button, async () => {
+			const fd = new FormData();
+			for (const [k, v] of Object.entries({ ...fields, ...extra })) fd.append(k, v);
+			try {
+				const res = await fetch(url, { method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd });
+				const data = await res.json().catch(() => ({ message: 'Unexpected server response (' + res.status + ').' }));
+				if (!data.success) throw new Error(data.message || 'Upload failed.');
+				await changed(extra.photo ? data.photo : null);
+				show();
+				if (extra.photo) toast('Picture saved.');
+			} catch (e) { toast(e.message, true); }
+		});
+		const take = (f) => {
+			if (!f) return;
+			if (f.size > 5 * 1024 * 1024) return toast('The picture is too large (max 5 MB).', true);
+			send({ photo: f }, upload);
+		};
+		file.addEventListener('change', () => { take(file.files[0]); file.value = ''; });
+		view.addEventListener('dragover', (e) => { e.preventDefault(); view.classList.add('over'); });
+		view.addEventListener('dragleave', () => view.classList.remove('over'));
+		view.addEventListener('drop', (e) => { e.preventDefault(); view.classList.remove('over'); take(e.dataTransfer.files[0]); });
+		show();
+		return el('div', { className: 'photo-box' }, view, el('div', { className: 'photo-actions' }, el('div', {}, upload, ' ', remove),
+			el('span', { className: 'muted small' }, hint + ' JPG, PNG, WebP or GIF, up to 5 MB, or drop it on the picture.'), file));
+	}
+
+	/** The names shown for bound and profile tags (a setting; these are the defaults until the server answers). */
+	const labels = { bound: 'Tag info I', profile: 'Tag info III', corner: 'Tag card info II', info4: 'Tag card info IV', info5: 'Tag info V' };
+	const setLabels = (l) => { if (l) Object.assign(labels, l); };
+	const lower = (s) => s.toLowerCase();
+	const labelsReady = api('api/taxonomy.php?labels=1').then((d) => setLabels(d.labels)).catch(() => {});
+
+	window.BA = { labels, setLabels, lower, labelsReady, api, el, toast, picturePicker, categoryPicture, formatSize, formatDuration, debounce, withLoading, faceEl, photoUrl, player, openBind };
 })();

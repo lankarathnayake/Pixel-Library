@@ -1,4 +1,4 @@
-/* Find duplicates: scan, review groups, keep one file per group, get rid of the others. */
+/* Find duplicates: scan, review groups, tick the copies you do not want, get rid of them. */
 (function () {
 	'use strict';
 
@@ -79,35 +79,38 @@
 		return el('div', { className: 'dthumb ph' }, '▶');
 	}
 
-	function fileRow(g, f, radioName) {
+	function fileRow(g, f) {
 		const meta = [formatSize(f.size), f.duration ? formatDuration(f.duration) : null, f.width ? f.width + ' x ' + f.height : null,
 			f.file_mtime ? 'modified ' + f.file_mtime.slice(0, 10) : null, f.tags ? f.tags + ' tag' + (f.tags === 1 ? '' : 's') : null,
 			f.playlists ? 'in ' + f.playlists + ' playlist' + (f.playlists === 1 ? '' : 's') : null].filter(Boolean).join('  ·  ');
-		return el('label', { className: 'dfile' + (f.id === g.keep ? ' keep' : '') },
-			el('input', { type: 'radio', name: radioName, value: f.id, checked: f.id === g.keep, onchange: () => markKeep(g) }),
+		const ticked = g.ticked.has(f.id);
+		return el('label', { className: 'dfile' + (ticked ? '' : ' keep') },
+			el('input', { type: 'checkbox', value: f.id, checked: ticked, onchange: (e) => tick(g, f.id, e.target) }),
 			thumbEl(f),
 			el('div', { className: 'dinfo' },
 				el('div', { className: 'dname' }, f.name, f.id === g.keep ? el('span', { className: 'badge-keep' }, 'suggested to keep') : null),
 				el('div', { className: 'dpath', title: f.path }, f.folder),
-				el('div', { className: 'muted small' }, meta)));
+				el('div', { className: 'muted small' }, meta)),
+			f.type === 'video' ? el('a', { className: 'btn small', href: 'play.php?id=' + f.id, target: '_blank', rel: 'noopener', title: 'Play in a new tab' }, '▶ Play') : null);
 	}
 
-	function markKeep(g) {
-		g.node.querySelectorAll('.dfile').forEach((n) => n.classList.toggle('keep', n.querySelector('input').checked));
+	function tick(g, id, box) {
+		if (box.checked) g.ticked.add(id); else g.ticked.delete(id);
+		box.closest('.dfile').classList.toggle('keep', !box.checked);
 	}
 
-	const chosen = (g) => Number(g.node.querySelector('input[type=radio]:checked').value);
-	const others = (g) => g.files.map((f) => f.id).filter((id) => id !== chosen(g));
+	/** Everything but the suggested file: what starts ticked. */
+	const suggested = (g) => new Set(g.files.map((f) => f.id).filter((id) => id !== g.keep));
 
-	function groupEl(g, i) {
-		const name = 'keep-' + i + '-' + g.key;
+	function groupEl(g) {
+		if (!g.ticked) g.ticked = suggested(g); // kept on the group, so "Show more" does not reset what you ticked
 		g.node = el('section', { className: 'dgroup' },
 			el('div', { className: 'dhead' }, g.files.length + ' files' + (g.wasted ? '  ·  ' + formatSize(g.wasted) + ' wasted' : ''),
-				el('span', { className: 'muted small' }, ' Pick the one to KEEP:')),
-			...g.files.map((f) => fileRow(g, f, name)),
+				el('span', { className: 'muted small' }, ' Tick the files to GET RID OF:')),
+			...g.files.map((f) => fileRow(g, f)),
 			el('div', { className: 'dactions' },
-				el('button', { className: 'btn small', type: 'button', title: 'Take the others out of the library. Their files stay on your computer.', onclick: (e) => withLoading(e.currentTarget, () => resolve(g, 'remove')) }, 'Remove the others from the library'),
-				el('button', { className: 'btn small danger', type: 'button', title: 'PERMANENTLY deletes the other files from your computer', onclick: (e) => withLoading(e.currentTarget, () => resolve(g, 'delete')) }, 'Delete the others from disk')));
+				el('button', { className: 'btn small', type: 'button', title: 'Take the ticked files out of the library. They stay on your computer.', onclick: (e) => withLoading(e.currentTarget, () => resolve(g, 'remove')) }, 'Remove ticked from the library'),
+				el('button', { className: 'btn small danger', type: 'button', title: 'Moves the ticked files to the Recycle Bin', onclick: (e) => withLoading(e.currentTarget, () => resolve(g, 'delete')) }, 'Delete ticked from disk')));
 		return g.node;
 	}
 
@@ -122,11 +125,15 @@
 	}
 
 	async function resolve(g, action, silent) {
-		const keep = chosen(g), list = others(g);
+		const list = g.files.map((f) => f.id).filter((id) => g.ticked.has(id));
+		const kept = g.files.map((f) => f.id).filter((id) => !g.ticked.has(id));
+		if (!list.length) { toast('Tick at least one file first.', true); return false; }
+		if (!kept.length) { toast('Leave at least one file unticked - that one is kept.', true); return false; }
+		const keep = kept.includes(g.keep) ? g.keep : kept[0]; // tags and playlist places go to this one
 		if (!silent) {
 			const names = g.files.filter((f) => list.includes(f.id)).map((f) => '  - ' + f.name).join('\n');
 			const msg = action === 'delete'
-				? 'PERMANENTLY delete ' + list.length + ' file' + (list.length === 1 ? '' : 's') + ' from your computer?\n\n' + names + '\n\nThey do NOT go to the Recycle Bin. The file you keep stays.'
+				? 'Move ' + list.length + ' file' + (list.length === 1 ? '' : 's') + ' to the Recycle Bin?\n\n' + names + '\n\nYou can restore ' + (list.length === 1 ? 'it' : 'them') + ' from the Recycle Bin. The unticked ' + (kept.length === 1 ? 'file stays.' : 'files stay.')
 				: 'Remove ' + list.length + ' file' + (list.length === 1 ? '' : 's') + ' from the library (the files stay on your computer)?\n\n' + names;
 			if (!confirm(msg)) return false;
 		}
@@ -134,12 +141,23 @@
 			const r = await api(API, { action: 'resolve', keep, others: list, mode: action, confirm: action === 'delete' ? 'DELETE' : undefined, merge_tags: $('d-merge').checked });
 			const failed = action === 'delete' ? r.result.failed.length : 0;
 			if (!silent) toast(action === 'delete'
-				? 'Deleted ' + r.result.deleted + ' file' + (r.result.deleted === 1 ? '' : 's') + (r.result.bytes ? ' (' + formatSize(r.result.bytes) + ' freed)' : '') + (failed ? '. ' + failed + ' could NOT be deleted: ' + r.result.failed[0].reason : '.')
+				? 'Moved ' + r.result.deleted + ' file' + (r.result.deleted === 1 ? '' : 's') + ' to the Recycle Bin' + (r.result.bytes ? ' (' + formatSize(r.result.bytes) + ')' : '') + (failed ? '. ' + failed + ' could NOT be moved: ' + r.result.failed[0].reason : '.')
 				: 'Removed ' + r.handled + ' from the library.', failed > 0);
-			if (!failed || r.handled > failed) {
-				state.groups = state.groups.filter((x) => x !== g);
-				state.total = Math.max(0, state.total - 1);
-				g.node.remove();
+			const stayed = new Set([...r.skipped, ...(action === 'delete' ? r.result.failed.map((x) => x.id) : [])]);
+			const gone = new Set(list.filter((id) => !stayed.has(id)));
+			if (gone.size) {
+				g.files = g.files.filter((f) => !gone.has(f.id));
+				if (g.files.length < 2) { // nothing left to compare
+					state.groups = state.groups.filter((x) => x !== g);
+					state.total = Math.max(0, state.total - 1);
+					g.node.remove();
+				} else { // several were kept: show what is left, still unticked
+					gone.forEach((id) => g.ticked.delete(id));
+					g.keep = keep;
+					g.wasted = g.wasted ? g.files.reduce((n, f) => n + f.size, 0) - g.files.find((f) => f.id === keep).size : 0;
+					const old = g.node;
+					old.replaceWith(groupEl(g));
+				}
 				loadStatus().catch(() => {});
 				renderSummary();
 			}
@@ -150,12 +168,12 @@
 	async function autoResolve() {
 		const groups = state.groups.slice();
 		const files = groups.reduce((n, g) => n + g.files.length - 1, 0);
-		const typed = prompt('This keeps the SUGGESTED file of each of the ' + groups.length + ' groups shown and PERMANENTLY DELETES the other ' + files + ' files from your computer (not the Recycle Bin).\n\nType DELETE to do it:');
+		const typed = prompt('This keeps the SUGGESTED file of each of the ' + groups.length + ' groups shown and moves the other ' + files + ' files to the Recycle Bin (you can restore them from there).\n\nType DELETE to do it:');
 		if (typed === null) return;
 		if (typed.trim() !== 'DELETE') return toast('Nothing was deleted (you have to type DELETE).', true);
 		let done = 0, failed = 0;
 		for (const g of groups) {
-			g.node.querySelector('input[type=radio][value="' + g.keep + '"]').checked = true; // the suggestion, whatever was clicked
+			g.ticked = suggested(g); // the suggestion, whatever was ticked
 			(await resolve(g, 'delete', true)) ? done++ : failed++;
 		}
 		toast('Cleaned ' + done + ' group' + (done === 1 ? '' : 's') + (failed ? ', ' + failed + ' had problems' : '') + '.', failed > 0);

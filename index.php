@@ -14,52 +14,34 @@ require_once __DIR__ . '/common/bootstrap.php';
 <body>
 <header class="topbar">
 	<a class="brand" href="./">Pixel Library</a>
-	<input id="q" type="search" placeholder="Search names and folders..." autocomplete="off">
-	<select id="type" title="Type">
-		<option value="">All types</option>
-		<option value="image">Images</option>
-		<option value="video">Videos</option>
-	</select>
-	<select id="sort" title="Sort">
-		<option value="added_desc">Newest added</option>
-		<option value="added_asc">Oldest added</option>
-		<option value="name_asc">Name A-Z</option>
-		<option value="name_desc">Name Z-A</option>
-		<option value="mtime_desc">File date</option>
-		<option value="duration_desc">Longest video</option>
-		<option value="duration_asc">Shortest video</option>
-		<option value="size_desc">Largest</option>
-		<option value="size_asc">Smallest</option>
-	</select>
-	<select id="cols" title="How many cards in one row (the number of files loaded does not change)">
-		<option value="0">Auto per row</option>
-		<option value="1">1 per row</option>
-		<option value="2">2 per row</option>
-		<option value="3">3 per row</option>
-		<option value="4">4 per row</option>
-		<option value="5">5 per row</option>
-		<option value="6">6 per row</option>
-		<option value="7">7 per row</option>
-		<option value="8">8 per row</option>
-		<option value="9">9 per row</option>
-		<option value="10">10 per row</option>
-	</select>
 	<span class="spacer"></span>
-	<button id="btn-add" class="btn primary" type="button">+ Add files</button>
-	<button id="btn-settings" class="btn" type="button" title="How many files are loaded and shown at once">Display</button>
-	<a class="btn" href="playlists/">Playlists</a>
-	<a class="btn" href="tag-manager/">Tag Manager</a>
-	<a class="btn" href="settings/">Settings</a>
+	<a class="btn" href="configuration/">Configuration</a>
+	<a class="btn" href="categories/" title="Categories and their tags">Categories</a>
 </header>
 
 <div class="layout">
-	<aside id="sidebar">
-		<div class="side-block">
-			<label class="check"><input type="checkbox" id="f-fav"> Favourites only</label>
-			<label class="check"><input type="checkbox" id="f-untagged"> Untagged only</label>
-			<label class="check"><input type="checkbox" id="f-missing"> Missing files only</label>
-			<label class="check" title="Videos that have no hover previews yet (pending or failed)"><input type="checkbox" id="f-nothumbs"> Videos without previews</label>
-			<label class="f-select"><span>Video length</span>
+	<main>
+		<div class="side-block tb-strip" id="tb" hidden>
+			<strong class="side-title">Video previews</strong>
+			<div id="tb-text" class="small muted"></div>
+			<div class="progress" id="tb-progress"><i id="tb-bar"></i></div>
+			<button id="tb-run" class="btn small" type="button" hidden></button>
+		</div>
+		<div class="sticky-bars" id="sbars">
+		<div class="toolbar">
+			<input id="q" type="search" placeholder="Search names, folders and keywords..." autocomplete="off">
+			<span class="spacer"></span>
+			<button id="btn-add" class="btn primary" type="button">+ Add files</button>
+			<button id="btn-settings" class="btn" type="button" title="How many files are loaded and shown at once">Display</button>
+		</div>
+		<div class="fbar">
+			<button id="fb-open" class="btn small primary" type="button" title="Choose tags and other filters">Filters</button>
+			<select id="type" title="Type">
+				<option value="">All types</option>
+				<option value="image">Images</option>
+				<option value="video">Videos</option>
+			</select>
+			<span class="f-length">
 				<select id="f-dur">
 					<option value="">Any length</option>
 					<option value="0-300">Under 5 min</option>
@@ -69,30 +51,30 @@ require_once __DIR__ . '/common/bootstrap.php';
 					<option value="1800-3600">30 - 60 min</option>
 					<option value="3600-">1 hour or more</option>
 					<option value="custom">Custom...</option>
-				</select></label>
-			<div id="f-dur-custom" class="f-custom" hidden>
-				<input id="f-dmin" type="number" min="0" step="1" placeholder="from"> <span>to</span> <input id="f-dmax" type="number" min="0" step="1" placeholder="under"> <span>min</span>
-			</div>
-			<button id="btn-clear" class="btn small" type="button">Clear filters</button>
-		</div>
-		<div id="facets"></div>
-		<div class="side-block" id="tb" hidden>
-			<strong class="side-title">Video previews</strong>
-			<div id="tb-text" class="small muted"></div>
-			<div class="progress" id="tb-progress"><i id="tb-bar"></i></div>
-			<button id="tb-run" class="btn small" type="button" hidden></button>
-			<button id="tb-retry" class="btn small" type="button" hidden></button>
-		</div>
-		<div class="side-block">
-			<strong class="side-title">Tools</strong>
-			<button id="btn-folders" class="btn small" type="button" title="The folders you added: look for new files in them">Folders / rescan...</button>
-			<a class="btn small" href="duplicates/" title="Find identical files and files with the same length">Find duplicates</a>
+				</select>
+				<span id="f-dur-custom" class="f-custom" hidden>
+					<input id="f-dmin" type="number" min="0" step="1" placeholder="from"> <span>to</span> <input id="f-dmax" type="number" min="0" step="1" placeholder="under"> <span>min</span>
+				</span>
+			</span>
+			<select id="sort" title="Sort">
+				<option value="added_desc">Newest added</option>
+				<option value="added_asc">Oldest added</option>
+				<option value="name_asc">Name A-Z</option>
+				<option value="name_desc">Name Z-A</option>
+				<option value="mtime_desc">File date</option>
+				<option value="duration_desc">Longest video</option>
+				<option value="duration_asc">Shortest video</option>
+				<option value="size_desc">Largest</option>
+				<option value="size_asc">Smallest</option>
+			</select>
+			<span id="fchips" class="fchips"></span>
+			<span class="spacer"></span>
+			<a id="fb-prev" class="btn small" href="library-tools/#previews" hidden></a>
 			<button id="btn-last" class="btn small" type="button" hidden title="Jump to the file you last had open in the viewer">Go to last watched</button>
-			<button id="btn-check" class="btn small" type="button" title="Re-check every file against the disk">Check for missing files</button>
+			<span id="fsaved"></span>
+			<button id="fb-clear" class="btn small" type="button" hidden>Clear all</button>
 		</div>
-	</aside>
-
-	<main>
+		</div>
 		<div id="status" class="status"></div>
 
 		<div id="bulkbar" class="bulkbar" hidden>
@@ -104,14 +86,16 @@ require_once __DIR__ . '/common/bootstrap.php';
 			<input id="bulk-term" type="text" placeholder="names, comma separated  (e.g. beach, sunset, Actors: Jane, Joe)" title="Several at once: separate with commas. To use another category, write its name and a colon in front - it then applies to the names after it." autocomplete="off">
 			<button id="bulk-apply" class="btn small primary" type="button">Apply</button>
 			<button id="bulk-unapply" class="btn small" type="button">Remove</button>
+			<button id="bulk-autotag" class="btn small" type="button" title="Tag the selected files from their file names (category as chosen on the left)">Auto tag...</button>
 			<span class="sep"></span>
 			<select id="bulk-pl" title="Playlist"></select>
 			<button id="bulk-pl-add" class="btn small" type="button">Add to playlist</button>
 			<span id="bulk-play" class="bulk-play"></span>
+			<button id="bulk-convert" class="btn small" type="button" title="Make MP4 copies of the selected videos that every browser can play (one after the other)" hidden>Playable copies...</button>
 			<span class="sep"></span>
 			<button id="bulk-thumbs" class="btn small" type="button" hidden>Generate previews</button>
 			<button id="bulk-delete" class="btn small danger" type="button" title="Takes them out of the library only - the files stay on your computer">Remove from library</button>
-			<button id="bulk-purge" class="btn small danger" type="button" title="PERMANENTLY deletes the files from your computer">Delete from disk</button>
+			<button id="bulk-purge" class="btn small danger" type="button" title="Moves the files to the Recycle Bin (restore them from there; emptying the bin is what deletes them for good)">Delete from disk</button>
 		</div>
 
 		<div id="grid" class="grid"></div>
@@ -159,34 +143,21 @@ require_once __DIR__ . '/common/bootstrap.php';
 	</div>
 </div>
 
-<!-- All terms of one filter category -->
-<div id="facet-modal" class="modal picker" hidden>
-	<div class="dialog facet-dialog" role="dialog" aria-labelledby="fm-title">
-		<div class="dialog-head"><h2 id="fm-title">Filter</h2><button class="close-x" id="fm-close" type="button" aria-label="Close">&times;</button></div>
-		<div class="fm-tools">
-			<input id="fm-q" type="search" placeholder="Search..." autocomplete="off">
-			<button class="btn small" id="fm-all" type="button">Select all</button>
-			<button class="btn small" id="fm-none" type="button">Clear</button>
+<!-- Filters: one column per category -->
+<div id="fpanel" class="modal picker" hidden>
+	<div class="dialog fpanel-dialog" role="dialog" aria-labelledby="fp-title">
+		<div class="dialog-head">
+			<h2 id="fp-title">Filters</h2><span id="fp-count" class="muted small"></span>
+			<span class="spacer"></span>
+			<input id="fp-search" class="fp-search-main" type="search" placeholder="Search tags..." autocomplete="off">
+			<select id="fp-scope" title="Where to search"></select>
+			<button class="close-x" id="fp-close" type="button" aria-label="Close">&times;</button>
 		</div>
-		<div id="fm-list" class="dialog-scroll fm-list"></div>
-		<div class="dialog-foot fm-foot"><span id="fm-info" class="muted small"></span><button class="btn primary" id="fm-done" type="button">Done</button></div>
-	</div>
-</div>
-
-<!-- Folders / rescan -->
-<div id="folders" class="modal picker" hidden>
-	<div class="dialog folders-dialog" role="dialog" aria-labelledby="fo-title">
-		<div class="dialog-head"><h2 id="fo-title">Folders</h2><button class="close-x" id="fo-close" type="button" aria-label="Close">&times;</button></div>
-		<p class="hint">Folders you add with "Add files" are remembered here. <strong>Rescan</strong> looks in them for files that are new since last time and adds those. Nothing is ever removed by a rescan.</p>
-		<div class="dialog-scroll"><div id="fo-list" class="fo-list"></div>
-			<details id="fo-sugg"><summary>Suggestions: folders where your files already are</summary><div id="fo-sugg-list" class="fo-list"></div></details>
+		<div id="fp-body" class="fp-body"></div>
+		<div class="dialog-foot fm-foot">
+			<span class="muted small">Click a tag: once = must have it, twice = must not have it, three times = off.</span>
+			<span><button class="btn small" id="fp-clear" type="button">Clear all</button> <button class="btn primary" id="fp-done" type="button">Done</button></span>
 		</div>
-		<form id="fo-form" class="inline-form">
-			<input id="fo-path" type="text" placeholder="Type or paste a folder path to remember..." spellcheck="false">
-			<label class="check small"><input type="checkbox" id="fo-rec" checked> sub-folders</label>
-			<button class="btn" type="submit">Remember</button>
-		</form>
-		<div class="picker-actions"><button class="btn primary" id="fo-scan-all" type="button">Rescan all folders</button></div>
 	</div>
 </div>
 
@@ -200,6 +171,11 @@ require_once __DIR__ . '/common/bootstrap.php';
 		<p class="hint">To stay fast on big libraries only a limited number of files is kept on the page. More load as you scroll; the ones furthest away are dropped, and reload when you scroll back.</p>
 		<label class="set-row"><span>Files loaded per scroll</span><input id="set-page" type="number" min="10" max="200" step="10" required></label>
 		<label class="set-row"><span>Most files shown at once</span><input id="set-max" type="number" min="20" max="1000" step="10" required></label>
+		<label class="set-row"><span>Cards per row</span><select id="cols" title="The number of files loaded does not change">
+			<option value="0">Auto (as many as fit)</option>
+			<option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option>
+			<option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option>
+		</select></label>
 		<label class="check set-check"><input type="checkbox" id="set-whole"><span>Scrollbar covers the whole list</span></label>
 		<p class="muted small set-sub">Off (default): the scrollbar covers only the files currently loaded, so it grows and shrinks as you scroll. On: it covers every file, so you can drag it to any spot; the space beyond the loaded files is empty until you get there.</p>
 		<p id="set-note" class="muted small"></p>
@@ -211,10 +187,10 @@ require_once __DIR__ . '/common/bootstrap.php';
 	</form>
 </div>
 
-<!-- Permanent-deletion confirmation -->
+<!-- Delete confirmation (the files go to the Recycle Bin) -->
 <div id="del" class="modal picker" hidden>
 	<div class="dialog danger-dialog" role="alertdialog" aria-labelledby="del-title" aria-describedby="del-body">
-		<div class="dialog-head"><h2 id="del-title">Delete permanently?</h2></div>
+		<div class="dialog-head"><h2 id="del-title">Move to the Recycle Bin?</h2></div>
 		<div id="del-body"></div>
 		<label id="del-phrase-wrap" class="del-phrase" hidden>
 			<span>Type <strong>DELETE</strong> to confirm</span>
@@ -222,7 +198,7 @@ require_once __DIR__ . '/common/bootstrap.php';
 		</label>
 		<div class="picker-actions">
 			<button class="btn" id="del-cancel" type="button">Cancel</button>
-			<button class="btn danger-solid" id="del-go" type="button" disabled>Delete permanently</button>
+			<button class="btn danger-solid" id="del-go" type="button" disabled>Move to Recycle Bin</button>
 		</div>
 	</div>
 </div>
@@ -232,6 +208,8 @@ require_once __DIR__ . '/common/bootstrap.php';
 <div id="toast" class="toast" hidden></div>
 
 <script src="<?= asset('assets/common.js') ?>"></script>
+<script src="<?= asset('assets/convertdlg.js') ?>"></script>
 <script src="<?= asset('assets/app.js') ?>"></script>
+<script src="<?= asset('assets/icons.js') ?>"></script>
 </body>
 </html>

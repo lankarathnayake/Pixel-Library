@@ -59,6 +59,9 @@ CREATE TABLE IF NOT EXISTS term (
 	category_id  INT UNSIGNED NOT NULL,
 	name         VARCHAR(100) NOT NULL,
 	created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	sort_order   INT NULL, -- where the tag's little picture goes on cards; empty = after the tags that have a number
+	rating       DECIMAL(2,1) NULL, -- 0.5 to 3 stars; empty = not rated
+	last_file_at DATETIME NULL, -- when a file last got this tag (set by the trigger on media_term)
 	PRIMARY KEY (id),
 	UNIQUE KEY uq_term_category_name (category_id, name),
 	CONSTRAINT fk_term_category FOREIGN KEY (category_id) REFERENCES category (id) ON DELETE CASCADE
@@ -74,26 +77,25 @@ CREATE TABLE IF NOT EXISTS media_term (
 	CONSTRAINT fk_mt_term FOREIGN KEY (term_id) REFERENCES term (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Actor profiles: details, star rating, custom text fields and talent lists (see db/migrations/003).
+-- Actor profiles: photo and notes (custom text fields are below).
 CREATE TABLE IF NOT EXISTS actor_profile (
 	term_id    INT UNSIGNED NOT NULL,
-	full_name  VARCHAR(150) NULL,
-	dob        DATE NULL,                          -- date of birth (age is worked out from it)
-	rating     TINYINT UNSIGNED NULL,              -- 1-5 stars, NULL = not rated
 	notes      TEXT NULL,
 	photo      VARCHAR(60) NULL,                   -- stored file name under storage/actors/ (NULL = no photo)
 	PRIMARY KEY (term_id),
 	CONSTRAINT fk_ap_term FOREIGN KEY (term_id) REFERENCES term (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- A custom text field you define once ("Nationality", "Height", ...); every profile then has it.
+-- A custom text field you define once ("Nationality", "Height", ...) that the profiles of one category have (NULL = of every category).
 CREATE TABLE IF NOT EXISTS field_def (
 	id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
 	name        VARCHAR(100) NOT NULL,
 	is_long     TINYINT(1) NOT NULL DEFAULT 0,     -- 1 = multi-line text box
 	created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	category_id INT UNSIGNED NULL,                -- NULL = every category
 	PRIMARY KEY (id),
-	UNIQUE KEY uq_field_name (name)
+	UNIQUE KEY uq_field_name (category_id, name),
+	CONSTRAINT fk_fd_category FOREIGN KEY (category_id) REFERENCES category (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS actor_field_value (
@@ -104,24 +106,6 @@ CREATE TABLE IF NOT EXISTS actor_field_value (
 	KEY idx_afv_field (field_id),
 	CONSTRAINT fk_afv_term FOREIGN KEY (term_id) REFERENCES term (id) ON DELETE CASCADE,
 	CONSTRAINT fk_afv_field FOREIGN KEY (field_id) REFERENCES field_def (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- Talent lists: named collections such as "Favourites" or "To watch". An actor can be on any number of them.
-CREATE TABLE IF NOT EXISTS talent_list (
-	id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
-	name        VARCHAR(100) NOT NULL,
-	created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-	PRIMARY KEY (id),
-	UNIQUE KEY uq_list_name (name)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS talent_list_actor (
-	list_id  INT UNSIGNED NOT NULL,
-	term_id  INT UNSIGNED NOT NULL,
-	PRIMARY KEY (list_id, term_id),
-	KEY idx_tla_term (term_id),
-	CONSTRAINT fk_tla_list FOREIGN KEY (list_id) REFERENCES talent_list (id) ON DELETE CASCADE,
-	CONSTRAINT fk_tla_term FOREIGN KEY (term_id) REFERENCES term (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Folders you added, so they can be rescanned for new files.
@@ -182,4 +166,102 @@ CREATE TABLE IF NOT EXISTS term_binding (
 	PRIMARY KEY (term_id, bound_term_id),
 	CONSTRAINT fk_tb_term FOREIGN KEY (term_id) REFERENCES term (id) ON DELETE CASCADE,
 	CONSTRAINT fk_tb_bound FOREIGN KEY (bound_term_id) REFERENCES term (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Picture of a category's card on the Home page.
+ALTER TABLE category ADD COLUMN photo VARCHAR(64) NULL;
+ALTER TABLE category ADD COLUMN placeholder VARCHAR(64) NULL;
+
+-- Profile tags: tags shown on term_id's card. Display only - they are never added to files.
+CREATE TABLE IF NOT EXISTS term_profile_tag (
+	term_id          INT UNSIGNED NOT NULL,
+	profile_term_id  INT UNSIGNED NOT NULL,
+	PRIMARY KEY (term_id, profile_term_id),
+	CONSTRAINT fk_tpt_term FOREIGN KEY (term_id) REFERENCES term (id) ON DELETE CASCADE,
+	CONSTRAINT fk_tpt_profile FOREIGN KEY (profile_term_id) REFERENCES term (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Corner tags ("Tag card info II" by default): shown down the top left of term_id's card. Like bound tags, adding term_id to a file also adds them.
+CREATE TABLE IF NOT EXISTS term_corner_tag (
+	term_id         INT UNSIGNED NOT NULL,
+	corner_term_id  INT UNSIGNED NOT NULL,
+	PRIMARY KEY (term_id, corner_term_id),
+	CONSTRAINT fk_tct_term FOREIGN KEY (term_id) REFERENCES term (id) ON DELETE CASCADE,
+	CONSTRAINT fk_tct_corner FOREIGN KEY (corner_term_id) REFERENCES term (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Tag card info IV: tags shown down the top right of term_id's card. Display only.
+CREATE TABLE IF NOT EXISTS term_info4_tag (
+	term_id        INT UNSIGNED NOT NULL,
+	info4_term_id  INT UNSIGNED NOT NULL,
+	PRIMARY KEY (term_id, info4_term_id),
+	CONSTRAINT fk_ti4_term FOREIGN KEY (term_id) REFERENCES term (id) ON DELETE CASCADE,
+	CONSTRAINT fk_ti4_tag FOREIGN KEY (info4_term_id) REFERENCES term (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Tag info V: tags added to files with term_id, never shown on its card.
+CREATE TABLE IF NOT EXISTS term_info5_tag (
+	term_id        INT UNSIGNED NOT NULL,
+	info5_term_id  INT UNSIGNED NOT NULL,
+	PRIMARY KEY (term_id, info5_term_id),
+	CONSTRAINT fk_ti5_term FOREIGN KEY (term_id) REFERENCES term (id) ON DELETE CASCADE,
+	CONSTRAINT fk_ti5_tag FOREIGN KEY (info5_term_id) REFERENCES term (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- System-wide settings (name -> value).
+CREATE TABLE IF NOT EXISTS app_setting (
+	name   VARCHAR(64) NOT NULL PRIMARY KEY,
+	value  VARCHAR(255) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TRIGGER trg_media_term_last_file AFTER INSERT ON media_term FOR EACH ROW UPDATE term SET last_file_at = NOW() WHERE id = NEW.term_id;
+
+-- Which categories a Tags-page filter shows in (no rows for a filter = every category).
+CREATE TABLE IF NOT EXISTS filter_category (
+	filter       VARCHAR(16) NOT NULL,
+	category_id  INT UNSIGNED NOT NULL,
+	PRIMARY KEY (filter, category_id),
+	CONSTRAINT fk_fc_category FOREIGN KEY (category_id) REFERENCES category (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Keywords that describe a file (searched by the library's search box; not tags).
+CREATE TABLE IF NOT EXISTS keyword (
+	id    INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+	name  VARCHAR(100) NOT NULL UNIQUE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS media_keyword (
+	media_id    INT UNSIGNED NOT NULL,
+	keyword_id  INT UNSIGNED NOT NULL,
+	PRIMARY KEY (media_id, keyword_id),
+	KEY idx_media_keyword_keyword (keyword_id),
+	CONSTRAINT fk_mk_media FOREIGN KEY (media_id) REFERENCES media (id) ON DELETE CASCADE,
+	CONSTRAINT fk_mk_keyword FOREIGN KEY (keyword_id) REFERENCES keyword (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Copies of videos made by "Make a playable copy": one row per request. The original file is never touched.
+CREATE TABLE IF NOT EXISTS convert_job (
+	id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+	media_id    INT UNSIGNED NOT NULL,
+	original_name TEXT NOT NULL,
+	original_path TEXT NOT NULL,
+	original_size BIGINT NOT NULL DEFAULT 0,
+	auto_use    TINYINT NOT NULL DEFAULT 0,
+	original_facts TEXT NULL,
+	original_facts_until DATETIME NULL,
+	status      VARCHAR(12) NOT NULL DEFAULT 'queued',   -- queued, running, done, failed, cancelled
+	quality     VARCHAR(8) NOT NULL DEFAULT 'fast',     -- fast (graphics card) or best (CPU, slower)
+	dest_dir    TEXT NOT NULL,         -- '' = next to the original
+	dest_path   TEXT NULL,                        -- the new file, once done
+	how         VARCHAR(8) NULL,                        -- copy (new container only), audio (audio converted) or video (re-encoded)
+	progress    DOUBLE NOT NULL DEFAULT 0,          -- 0..1
+	error       TEXT NULL,
+	out_size    BIGINT NULL,
+	resolution  VARCHAR(12) NULL,                        -- what was done with the finished copy: used, added or discarded
+	created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	started_at  DATETIME NULL,
+	finished_at DATETIME NULL,
+	PRIMARY KEY (id),
+	KEY idx_convert_job_status (status),
+	KEY idx_convert_job_media (media_id),
+	CONSTRAINT fk_cj_media FOREIGN KEY (media_id) REFERENCES media (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

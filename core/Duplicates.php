@@ -183,7 +183,7 @@ class Duplicates {
 	}
 
 	/**
-	 * Keeps one file of a group and deals with the others: 'delete' = PERMANENTLY delete them from disk, 'remove' = only take
+	 * Keeps one file of a group and deals with the others: 'delete' = move them to the Recycle Bin, 'remove' = only take
 	 * them out of the library. Tags and playlist places of the others move to the kept file first (unless disabled).
 	 * Only genuine duplicates of the kept file are touched.
 	 * @return array{action:string, handled:int, skipped:int[], result:array}
@@ -215,6 +215,7 @@ class Duplicates {
 			$stmt = $pdo->prepare('SELECT DISTINCT term_id FROM media_term WHERE media_id IN (' . Db::placeholders(count($ok)) . ')');
 			$stmt->execute($ok);
 			Taxonomy::assign([$keepId], array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+			Keywords::copy($ok, $keepId);
 		}
 		Playlists::replaceMedia($ok, $keepId); // keep their places in playlists
 

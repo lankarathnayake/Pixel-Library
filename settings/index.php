@@ -17,9 +17,8 @@ require_once __DIR__ . '/../common/bootstrap.php';
 	<a class="brand" href="./">Pixel Library</a>
 	<span class="crumb">Settings</span>
 	<span class="spacer"></span>
-	<a class="btn" href="playlists/">Playlists</a>
-	<a class="btn" href="tag-manager/">Tag Manager</a>
-	<a class="btn" href="./">&larr; Library</a>
+	<a class="btn" href="configuration/">Configuration</a>
+	<a class="btn" href="index.php">&larr; Home</a>
 </header>
 
 <div class="set-page">
@@ -41,17 +40,48 @@ require_once __DIR__ . '/../common/bootstrap.php';
 				</select>
 			</div>
 		</div>
+		<div class="pl-row2">
+			<label for="p-quick">Quick play button opens videos in</label>
+			<div class="pl-ctl"><select id="p-quick"></select></div>
+		</div>
 		<label class="check"><input type="checkbox" id="p-muted"> Start every video muted</label>
 		<label class="check"><input type="checkbox" id="p-autoplay"> Start playing as soon as a video opens</label>
 		<label class="check"><input type="checkbox" id="p-autonext"> When a video ends, open and play the next file in the list</label>
 		<label class="check" title="Off = the values above are always used and changes made inside the player last only for that video"><input type="checkbox" id="p-remember"> When I change the volume or speed inside the player, use that from now on (updates the values above)</label>
 		<p class="hint small" style="margin-top:10px">
 			Also: after you close the viewer, the file you were on is <strong>highlighted</strong> in the library ("Last watched") until you change the
-			filters or reload the page, and <strong>Go to last watched</strong> in the sidebar jumps back to it.
+			filters or reload the page, and <strong>Go to last watched</strong> in the filter bar jumps back to it.
 		</p>
 		<div class="set-foot" style="margin-top:12px; padding-top:12px">
 			<button id="p-reset" class="btn small" type="button">Reset the player to defaults</button>
 		</div>
+	</section>
+
+	<section class="set-card" id="s-move">
+		<h2>Move library location</h2>
+		<p class="hint">
+			Moved your files to another drive or folder? Move them yourself first, then point the library at the new place. Tags, ratings,
+			favorites, playlists and previews stay with each file. This changes the library's records only: <strong>no file is moved, changed or deleted</strong>.
+		</p>
+
+		<h3 class="set-sub">File fingerprints</h3>
+		<p class="hint small">
+			A fingerprint lets the app recognise a file after it has been renamed or rearranged. New files get one automatically; make them for
+			the older files <strong>before</strong> you move anything.
+		</p>
+		<div class="set-foot" style="margin-top:0">
+			<button id="m-sign" class="btn small" type="button">Create fingerprints</button>
+			<span id="m-signed" class="muted small"></span>
+		</div>
+
+		<h3 class="set-sub">Move</h3>
+		<form id="m-form" class="set-form">
+			<label class="grow">Old folder <input id="m-from" type="text" list="m-folders" placeholder="D:\Videos" autocomplete="off" spellcheck="false" required></label>
+			<label class="grow">New folder <input id="m-to" type="text" placeholder="E:\Media" autocomplete="off" spellcheck="false" required></label>
+			<button class="btn primary" type="submit">Preview</button>
+		</form>
+		<datalist id="m-folders"></datalist>
+		<div id="m-result"></div>
 	</section>
 
 	<section class="set-card">
@@ -105,5 +135,7 @@ require_once __DIR__ . '/../common/bootstrap.php';
 <div id="toast" class="toast" hidden></div>
 <script src="<?= asset('assets/common.js') ?>"></script>
 <script src="<?= asset('assets/settings.js') ?>"></script>
+<script src="<?= asset('assets/relocate.js') ?>"></script>
+<script src="<?= asset('assets/icons.js') ?>"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
  * GET  api/duplicates.php?status=1                       counts (candidates, not yet hashed, identical groups, wasted bytes)
  * GET  api/duplicates.php?mode=identical|samelength&offset=&limit=    the groups
  * POST api/duplicates.php {action: scan {seconds} | resolve {keep, others, mode: delete|remove, merge_tags, confirm}}
- *   resolve with mode=delete PERMANENTLY deletes files, so it needs confirm:"DELETE".
+ *   resolve with mode=delete moves files to the Recycle Bin, and needs confirm:"DELETE".
  */
 require_once __DIR__ . '/../common/bootstrap.php';
 

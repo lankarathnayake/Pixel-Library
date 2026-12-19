@@ -1,11 +1,10 @@
 <?php
 /**
- * GET  api/actors.php?meta=1                     categories, custom fields, talent lists
- * GET  api/actors.php?cat=ID&q=&sort=&min_rating=&list=&offset=&limit=    the actors of a category
+ * GET  api/actors.php?meta=1                     categories, custom fields
+ * GET  api/actors.php?cat=ID&q=&sort=&offset=&limit=    the actors of a category
  * GET  api/actors.php?id=N                       one full profile
- * GET  api/actors.php?list_members=ID            term ids on a talent list
- * POST api/actors.php  {action: create | save | rate | delete | assign_list |
- *                               field_add | field_rename | field_delete | list_add | list_rename | list_delete}
+ * POST api/actors.php  {action: create | save | delete |
+ *                               field_add {category_id} | field_rename | field_assign {category_id} | field_delete}
  */
 require_once __DIR__ . '/../common/bootstrap.php';
 
@@ -20,9 +19,6 @@ api_run(function () {
 				throw new ApiException('That actor does not exist.', 404);
 			}
 			return ['actor' => $p];
-		}
-		if (isset($_GET['list_members'])) {
-			return ['term_ids' => Actors::listMembers((int) $_GET['list_members'])];
 		}
 		$cat = (int) ($_GET['cat'] ?? 0);
 		if ($cat <= 0) {
@@ -40,34 +36,21 @@ api_run(function () {
 			return Actors::create((int) ($in['category_id'] ?? 0), array_values(array_filter($names, 'is_string')));
 		case 'save':
 			return ['actor' => Actors::save((int) ($in['id'] ?? 0), $in)];
-		case 'rate':
-			Actors::rate((int) ($in['id'] ?? 0), $in['rating'] ?? null);
-			return [];
 		case 'delete':
 			if (count($ids('ids')) > 500) {
 				throw new ApiException('Delete at most 500 actors at a time.');
 			}
 			return Actors::delete($ids('ids'));
-		case 'assign_list':
-			Actors::assignToList((int) ($in['list_id'] ?? 0), $ids('ids'), !empty($in['add']));
-			return [];
-
 		case 'field_add':
-			return ['id' => Actors::addField($in['name'] ?? '', !empty($in['is_long']))];
+			return ['id' => Actors::addField($in['name'] ?? '', !empty($in['is_long']), (int) ($in['category_id'] ?? 0))];
 		case 'field_rename':
 			Actors::renameField((int) ($in['id'] ?? 0), $in['name'] ?? '');
 			return [];
+		case 'field_assign':
+			Actors::assignField((int) ($in['id'] ?? 0), (int) ($in['category_id'] ?? 0));
+			return [];
 		case 'field_delete':
 			Actors::deleteField((int) ($in['id'] ?? 0));
-			return [];
-
-		case 'list_add':
-			return ['id' => Actors::addList($in['name'] ?? '')];
-		case 'list_rename':
-			Actors::renameList((int) ($in['id'] ?? 0), $in['name'] ?? '');
-			return [];
-		case 'list_delete':
-			Actors::deleteList((int) ($in['id'] ?? 0));
 			return [];
 	}
 	throw new ApiException('Unknown action.');
