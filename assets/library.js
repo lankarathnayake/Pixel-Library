@@ -563,6 +563,33 @@
 		}
 	}
 
+	/**
+	 * Re-reads the rows now on screen after an edit, delete or tag change, without jumping: same scroll position, same
+	 * selection. `gone` are ids that were just removed, so they leave the selection. Use loadItems() for a new search.
+	 */
+	async function refreshInPlace(gone) {
+		(gone || []).forEach((id) => state.selected.delete(id));
+		if (!state.els.length) return loadItems();
+		const req = ++state.req;
+		const anchor = captureAnchor();
+		try {
+			const d = await fetchRange(state.start, Math.max(state.items.length, settings.pageSize));
+			if (req !== state.req) return;
+			if (!d.items.length) return loadItems();
+			const still = new Set(d.items.map((x) => x.id));
+			state.items.forEach((x) => { if (!still.has(x.id)) state.selected.delete(x.id); }); // rows that no longer match leave the selection
+			state.total = d.total;
+			state.items = d.items;
+			buildDom();
+			restoreAnchor(anchor);
+			renderStatus();
+			updateBulk();
+			afterRender();
+		} catch (e) {
+			if (req === state.req) toast(e.message, true);
+		}
+	}
+
 	/** Scrolled down to the end of the window: load the next rows below, drop rows from the top if over the limit. */
 	async function loadMore() {
 		if (state.winBusy || state.start + state.items.length >= state.total) return;
@@ -1134,7 +1161,7 @@
 				+ (missing.length ? ' Not found: ' + missing.join(', ') + '.' : ''), missing.length > 0);
 			$('bulk-term').value = '';
 			await loadTaxonomy();
-			if (state.untagged || state.favorite || state.terms.size || state.notTerms.size) loadItems(true); // results may have changed
+			if (state.untagged || state.favorite || state.terms.size || state.notTerms.size) refreshInPlace(); // results may have changed
 		} catch (e) { toast(e.message, true); }
 	}
 
@@ -1145,7 +1172,7 @@
 			try {
 				await api(LIB, { action: 'remove', ids });
 				toast('Removed ' + ids.length + ' from the library.');
-				await Promise.all([loadItems(true), loadTaxonomy(), loadGenStats()]);
+				await Promise.all([refreshInPlace(ids), loadTaxonomy(), loadGenStats()]);
 				return true;
 			} catch (e) { toast(e.message, true); return false; }
 		});
@@ -1202,7 +1229,7 @@
 			toast(msg, f > 0);
 			if (viewerOpen && !$('viewer').hidden) (r.deleted || r.already_gone) ? closeViewer() : showViewer();
 			// the dialog closes now; the grid refreshes behind it (not awaited: nothing more to confirm)
-			Promise.all([loadItems(true), loadTaxonomy(), loadGenStats()]).catch(() => {});
+			Promise.all([refreshInPlace(items.map((i) => i.id)), loadTaxonomy(), loadGenStats()]).catch(() => {});
 		});
 	}
 
@@ -1225,7 +1252,7 @@
 		document.body.classList.remove('noscroll');
 		const tile = state.els[state.view - state.start];
 		state.view = -1;
-		if (state.dirty && (state.untagged || state.favorite || state.terms.size || state.notTerms.size)) loadItems(true);
+		if (state.dirty && (state.untagged || state.favorite || state.terms.size || state.notTerms.size)) refreshInPlace();
 		else if (tile && tile.isConnected) { // the viewer may have moved the window: bring the last-viewed tile back into view
 			const r = tile.getBoundingClientRect();
 			if (r.top < topbarHeight() || r.bottom > window.innerHeight) {
