@@ -16,19 +16,43 @@ browse, search and filter it.
 - **Video previews.** ffmpeg pulls 5-10 frames from each video; hovering a video tile scrubs through them
   (left edge = start, right edge = end) with a time label. See "Video previews" below.
 - **Video length filter, Playlists, Rescan folders, Duplicate finder** - see the sections of the same names below.
-- **Settings** (top bar): choose which file formats are registered (add the ones you are missing, remove the ones you do not need), and
+- **Videos the browser cannot play** (AVI, WMV, old codecs, ...): the viewer says so and offers **Make a playable copy...** (see below) or **Play in my player**.
+- **Playable copies** (Library tools -> Playable copies; the viewer's "Make a playable copy..." button when a video cannot play, or select videos and press *Playable copies...*): makes an MP4 (H.264 + AAC) of videos the browser cannot play, in a background worker (`bin/convert-worker.php`), one video after the other. Save next to the original or in a folder you give; quality *Fast* (graphics card) or *Best* (CPU, slower). If the picture is already H.264 it is copied untouched (only the container and, if needed, the sound change), otherwise it is re-encoded (the size can change). The original is never changed. While copies are being made (or wait for you) a small box at the bottom left of the library shows the progress, and a message appears when one finishes. By default, when a copy is finished and checks out (readable, same length), the library switches to it and the original goes to the Recycle Bin (untick the box in the dialog to decide yourself). The original's details (size, format, resolution...) are kept for one day so the comparison still works, then dropped. If copying the picture fails, the video is re-encoded once automatically. Database writes that hit a lock are retried; a file left behind by a failed job is listed with a button to move it to the Recycle Bin, and anything the list could not record is shown in a box (and kept in `storage/convert-problems.log`). Otherwise a finished copy waits for your decision (**Play the copy** plays it right there in the browser first): **Use the new file** (the library entry points to it, keeping tags, favourite, playlists and previews, with a new fingerprint; optionally delete the original from disk), **Add as a separate file**, or **Delete the copy**. Subtitles and extra video tracks are not carried over. Table `convert_job` (schema 26).
+- **Quick play:** hover a video card in the library and press the round play button in its centre. It opens that video straight in the player chosen under Settings -> Video player ("Quick play button opens videos in": the first VLC / PotPlayer found, a specific one, or this browser in a new tab). Kept in this browser; images have no button.
+- **Settings** (under Configuration): choose which file formats are registered (add the ones you are missing, remove the ones you do not need), and
   set the video player's master controls (volume, speed, autoplay, play-next). The file you last watched stays highlighted in the grid.
-- **Tag Manager** (`tag-manager/`, in the top bar): a page to search, sort, create and delete actors, with a profile for
-  each - see "Actors" below.
+- **Home** is the library page itself (the app starts there). **Categories** (`categories/`, the *Categories* button; `home/` still redirects there): a tile card for each category. The gear on the top right of a card handles that category: card picture, a
+  placeholder picture for its tags that have no photo, name, custom fields, new tags, delete,
+  and **+ Add category** adds one. A category opens its tags (`tags/`, with **+ Add tag** and a gear on each tag card that edits it
+  for that tag: photo, name, notes, custom fields, bound tags, move, merge, delete); a tag opens
+  the library with that tag ticked. **Library** takes you to all the files.
+- **Configuration** (`configuration/`, in the top bar): cards that open Playlists, Tag settings (names of the tag info kinds, ratings, Tags-page filters, move and clean-up tools for tag links), Library tools and Settings.
 - **Categories and terms.** Make any categories you like (starter: *Tags*, *Actors*). Each holds terms
-  ("beach", "Jane Doe"). New terms are created on the fly when you type them. On **Tag Manager** you can also **move** terms to
+  ("beach", "Jane Doe"). New terms are created on the fly when you type them. In a tag's gear you can also **move** terms to
   another category and **merge** several into one - see "Moving and merging terms" below.
-- **Faceted filtering** in the sidebar: several terms in the same category = OR, across categories = AND.
+- **Faceted filtering** in the Filters panel: several terms in the same category = OR, across categories = AND.
   Plus *Untagged only* (great for working through a fresh import) and *Missing files only*.
+- **Long tag lists:** the Tags page loads 50 tags per scroll and keeps at most 100 on the page, like the library does
+  with files. Its **Display** button changes both numbers and the number of cards per row (5 by default, 1-10).
+- **Bound tags on cards:** a tag card on the Tags page shows small pictures of the tags bound to it (a vertical stack centred on the card's left edge, half outside it, as many as the Display dialog allows - 4, 5 and 8 by default - then +1, +2 ... for the rest; a full column wraps into a second one over the card; they use small cached copies of the pictures, the card keeps the full-size one).
+- **Profile tags:** a second kind of link between tags, set in the tag gear (**Profile tags...**). Unlike bound tags they are display only: nothing is ever added to a file. They show on the tag's card the same way as bound tags, but down the right edge starting at the bottom. Merging keeps them, deleting a tag or category removes them (table `term_profile_tag`, schema 13).
+- **Sort order of the little pictures:** each tag has an optional **Sort order** number (in its gear, next to name and notes). On every card, bound and profile pictures are shown lowest number first; tags with no number come after the ones that have one (then by name). It is one order for all cards, not per card. Merging keeps the survivor's number, or takes the merged tag's if it had none.
+- **Tag filters:** next to the search box on the Tags page: rating (as shown on the card), has files or not, has its own photo or not, and two tick-box lists, *Bound tags* and *Profile tags* (tick several: a tag must have all of them). They combine with the category and search, stay in the address, and *Clear filters* resets them.
+- **Keywords:** a box under the tags in the viewer takes a comma list describing the file. They are not tags (nothing appears on tag pages or in the filters); the library search box finds files by them (tables `keyword`, `media_keyword`, schema 20).
+- **Tagging a file in the viewer:** Enter, a comma or leaving the box lists the name as *waiting*; tick the ones you want and press *Save*. Suggestions appear after half a second without typing.
+- **Playlist from a tag or category:** the playlist button on a tag card (or a category card on Home) offers *Play in VLC / PotPlayer* (nothing saved) and *Save as playlist* (new, named after it, or added to an existing one; files already in it are skipped). Videos only. It is a copy: files tagged later join when you save again.
+- **Library filters:** a bar above the results always shows what is narrowing the list: the *Filters* button, the video length list, a chip for each active filter (a category shows 3 chips, the rest are under *+N more*; each chip removes itself), *Saved* and *Clear all*. The *Saved* menu also holds the quick filters: favourites, untagged, missing files and videos without previews. *Filters* opens a panel with one list of every tag, A-Z, each row showing its category; one search box finds tags in all categories, or pick a single category beside it. Click a tag once = must have it (green), twice = must not have it (red), three times = off. *Any / all* buttons per category (any of the wanted tags, or every one), a menu to act on all tags shown and a letter jump help with long lists; chosen tags come first. *Saved* keeps named sets of filters in this browser. Cards per row is in *Display*.
+- **Filters per category** (Tag settings): tick the categories a Tags-page filter is for and it shows only when one of them is chosen. A filter with nothing ticked shows everywhere (table `filter_category`, schema 19).
+- **Delete from the card:** on the Tags page each card has a bin button beside its "i" and gear. It asks first, then deletes the tag (the files are not touched).
+- **Move library location** (Settings): after moving your files to another drive or folder, type the old and new folder, check the preview, apply. Only the library's records change; tags, playlists and previews stay with each file, and the database is copied to `storage/backups` first. Files that were renamed or rearranged are found by their **fingerprint** (size + sampled content): new files get one automatically, *Create fingerprints* makes them for older ones. If identical copies are found you pick which to use. Exported `.m3u8` playlists keep the old paths, so export them again.
+- **The five kinds of tag info on a tag card** (names renamable in Tag settings -> Names; set in the tag's gear). **Tag info I** (system name "bound", left edge, right after Tag card info II) and **Tag card info II** ("corner", left top) **Tag card info IV** ("info4", top right) and **Tag info V** ("info5", a small row above the name) are added to files together with the tag, and removed with it unless another tag on the file still wants them; **Tag info III** ("profile", bottom right) is only shown and adds to the tag's rating. The Tags page has a filter for each, Settings has tools to move tags between the kinds, and to clear links to tags without files.
+- **Ratings:** each tag can have its own rating of 0.5 to 3 stars (pick it from the Rating list in its gear; "Not rated" clears it). The rating shown above the name on a tag card, and next to the name in the info modal, is **its own rating + what its profile tags add**, held to 3 stars. The *Maximum profile tags* setting (Settings page, default 10) is how many profile tags make a whole star; they count in half stars, rounded down. With a maximum of 3, 1 profile tag adds nothing yet, 2 add half a star and 3 add a star; with 10, 5 add half a star. A tag with no rating of its own counts as 0. The profile tags' own ratings don't matter, only how many there are. Merging keeps the survivor's rating, or takes the merged tag's if it had none.
+- **Icon buttons**: hover one to see its name. A few that can cost you files or settings keep their text
+  (e.g. *Delete from disk*). The mapping from label to icon is in `assets/icons.js`.
 - **Viewer** with previous/next (buttons or arrow keys), video playback with seeking, per-file tag editing
   (comma-separated entry, focus stays put for rapid tagging; adding or removing a tag only redraws the chips), copy-path and
   *Open folder* (shows the file in Explorer) buttons, and a **heart** to mark favourites (hearted tiles show a heart in the grid;
-  *Favourites only* in the sidebar filters to them). The play / playlist buttons stay pinned at the bottom of the panel;
+  *Favourites* in the Filters panel filters to them). The play / playlist buttons stay pinned at the bottom of the panel;
   *Remove from library* and *Delete from disk* are tucked behind *More actions*.
 - **Select mode:** as soon as one file is ticked, clicking any other tile ticks / unticks it instead of opening it (shift-click
   = range, double-click still opens the file, Esc clears the selection and leaves the mode).
@@ -37,18 +61,18 @@ browse, search and filter it.
 separated by commas**, and can mix categories: `beach, sunset, Actors: Jane Doe, Jane Roe` applies beach and sunset in
 the category chosen in the bar and both actors in Actors (a `Category:` prefix switches category for the names after it).
 "Remove" takes the same list. The viewer's side panel and the "Add files" dialog also take comma-separated names.
-- **Missing-file check:** re-checks every registered file against the disk and flags the ones that moved.
+- **Missing-file check** (Configuration -> Library tools): re-checks every registered file against the disk and flags the ones that moved.
   Files that reappear are un-flagged automatically.
 - **Loading feedback.** Anything slow shows it: a thin bar across the top of the page for any request taking
   over ~0.25 s (quick ones never flash it), a dimmed grid with a "Loading..." pill while results reload, spinners
   on buttons that run long actions (which also ignore repeat clicks), a spinner over the folder list while a folder
   is read, and a spinner in the viewer until the image / video starts loading.
 - **Two different "remove" actions, on purpose.** *Remove from library* only forgets the entry (the file stays on
-  disk). *Delete from disk* **permanently deletes the file** - see "Deleting files" below. Deleting a category or
+  disk). *Delete from disk* **moves the file to the Recycle Bin** - see "Deleting files" below. Deleting a category or
   term only removes the label.
 
 Built-in file types: jpg, jpeg, png, gif, webp, bmp, avif (images) and mp4, m4v, webm, ogv, mov, mkv, avi, wmv, ts (videos).
-**They are not fixed:** the **Settings** page (top bar) lists the formats the app registers, and you can add any extension you
+**They are not fixed:** the **Settings** page (under Configuration) lists the formats the app registers, and you can add any extension you
 need (mpg, flv, 3gp, m2ts, heic, ... - common ones are one click away) or remove ones you never want. See "Settings: file formats" below.
 (Whether a video *plays* depends on your browser's codecs - e.g. mkv/avi/wmv/ts often won't. The entry is still
 catalogued, gets previews, and can be played with "Play in PotPlayer / VLC".)
@@ -139,8 +163,7 @@ any setting. Already have ffmpeg? Put it on your PATH, or set `FFMPEG_PATH` / `F
 - **Where they go:** `storage/thumbs/video/<media id>/<n>.jpg`. The `media_thumb` table points at them (media id,
   order, time in the video, file name), and `thumb.php?id=N&n=I` serves a frame *by that DB row*.
 - **When they are made:** not while adding (a big folder would take hours). Every new video is queued as
-  *pending*; then either click **Generate previews** in the sidebar (shows progress, has a Stop button, tiles fill in
-  live), or - better for thousands of videos - run the worker in a terminal:
+  *pending*; then either click **Generate previews** in Configuration -> Library tools -> Video previews (shows progress, has a Stop button; a small Previews button appears in the library's filter bar while videos are waiting), or - better for thousands of videos - run the worker in a terminal:
   ```
   php bin/thumbs.php                 # everything pending; safe to Ctrl+C and re-run
   php bin/thumbs.php --limit=50      # just 50 videos
@@ -159,47 +182,44 @@ any setting. Already have ffmpeg? Put it on your PATH, or set `FFMPEG_PATH` / `F
   file was replaced (size changed) is re-queued the next time it is added. A moved/deleted file is flagged missing.
 - Removing a video from the library deletes its preview rows and files (never the video).
 
-## Actors (profiles, ratings, photos, custom fields, talent lists)
+## Actors (profiles, photos, notes, custom fields)
 
-An actor is an entry (tag) of the **Actors** category; the Tag Manager adds everything else. The category picker at the top
+An actor is an entry (tag) of the **Actors** category; the tag's gear (on the Tags page) adds everything else. The category picker at the top
 also lets you use the same page for any other category (Studios, ...).
 
-- **The list:** search (name, full name, notes and custom fields), sort (name, rating, files, age, newest), filter by minimum
-  rating / not rated / talent list; tick several to add or remove them from a list or delete them. Star ratings are clickable
-  right in the list. Add one actor, or several at once separated by commas.
-- **Profile** (click a name): photo, name (renames the tag), full name, date of birth (age is calculated), 1-5 star rating,
-  notes, your custom fields, and which talent lists they are on. "Show the files" opens the library filtered to that actor;
-  actor names in the viewer's side panel link to their profile.
+- **The list:** search (name, notes and custom fields), sort (name, files, newest); tick several to move, merge or delete them.
+  Add one actor, or several at once separated by commas.
+- **Profile** (click a name): photo, name (renames the tag), notes and your custom fields. "Show the files" opens the library
+  filtered to that actor; actor names in the viewer's side panel link to their profile.
 - **Photo:** upload a JPG/PNG/WebP/GIF (max 5 MB) or drop it on the picture. The file's real content is checked, it is stored
   under a generated name in `storage/actors/` (git-ignored) and only served by `photo.php` from the database record. A new
   upload replaces (and deletes) the old one; deleting the actor deletes the photo. No photo = a coloured initial.
-- **Photos beside names:** wherever the library shows an actor (the sidebar filter and the tag/actor chips in the viewer's
+- **Photos beside names:** wherever the library shows an actor (the Filters panel and the tag/actor chips in the viewer's
   side panel), an actor *with* a photo gets a small round photo next to the name. Hovering the photo enlarges it in a card
-  with the name and full name (also in the Tag Manager). Actors without a photo just show their name.
-- **Custom fields:** define text fields once ("Nationality", "Height", ...; single or multi-line) and every profile gets them.
-- **Talent lists:** named collections ("Favourites", "To watch"); an actor can be on several. Filtering the library with
-  `index.php?list=ID` shows everyone on a list's files.
-- **Deleting an actor** removes the tag from every file plus their profile, photo, field values and list memberships. The
+  with the name. Actors without a photo just show their name.
+- **Custom fields** belong to a category: pick the category, press "Custom fields..." and add text fields ("Nationality",
+  "Height", ...; single or multi-line). Only the profiles of that category get them, and two categories may use the same name.
+  Fields made before this have "all categories" and can be limited with **Only here**. Moving a tag to another category hides
+  the old category's values (they return if it moves back); deleting a category deletes its fields.
+- **Deleting an actor** removes the tag from every file plus their profile, photo and field values. The
   files themselves are never touched.
 - Tables added by `db/migrations/003-actor-profiles.mysql.sql` and `004-actor-photo.mysql.sql` (fresh installs already have them).
 
-## Moving and merging terms (Tag Manager)
+## Moving and merging terms
 
-Put a tag in the wrong category, or ended up with two terms for the same thing ("Jane" and "Jane Doe")? On **Tag Manager**,
-**tick** terms (the box on each one, or click its name) in a category. A toolbar appears:
+Put a tag in the wrong category, or ended up with two terms for the same thing ("Jane" and "Jane Doe")? Open the tag's gear on the
+Tags page:
 
-- **Move to...** another category, then **Move**. The term keeps its files, and for an actor its profile, photo, custom fields and talent
-  lists. If the destination already has a term with that name you are asked whether to **merge** into it instead (nothing changes
-  unless you agree). Filters that mix categories treat the term as part of its new category afterwards (OR within a category, AND across).
-- **Merge...** (needs two or more ticked, in the same category): a dialog asks **which name stays** (the one with the most files is
-  pre-selected) and explains what happens. The others are removed after every file that had them gets the surviving term.
-  For actors the profiles are combined: the survivor's values win, blanks are filled from the others, notes that differ are kept
-  together, custom fields and list memberships it lacked are taken over, and an unused photo file is deleted. To merge terms that
-  are in different categories, move them into one category first.
+- **Move to** another category. The term keeps its files, and for an actor its profile, photo, notes and custom lists. If the
+  destination already has a term with that name you are asked whether to **merge** into it instead (nothing changes unless you agree).
+- **Merge into** another term: it stays, the one you are editing is removed after every file that had it gets the surviving term.
+  For actors the profiles are combined: the survivor's values win, blanks are filled from the other, notes that differ are kept
+  together, custom fields and list memberships it lacked are taken over, and an unused photo file is deleted.
 - Your files are never touched, and nothing is added to or removed from the library by either action.
+
 ## Bound tags
 
-In the **Tag Manager**, click the link icon on a term to bind other terms to it (from any category). Adding that term to a file
+In a tag's gear, press the **Tag info I...** button to bind other terms to it (from any category). Adding that term to a file
 then adds the bound ones too; for example *Beach* can bring *Outdoor* and *Summer*.
 
 - Saving a binding also adds the bound terms to files that already have the main one.
@@ -220,13 +240,13 @@ this browser (like the Display settings) and apply to **every** video you open:
 
 **Last watched:** when you close the viewer, the file you were on is **highlighted** in the grid (amber outline, "Last watched" /
 "Last viewed" tag) so you can see where you got to after watching a run of videos. It stays until you change the filters, search or
-sort (or press **Clear filters**) or reload the page. If you have scrolled or jumped far away, **Go to last watched** (sidebar, Tools)
+sort (or press **Clear all**) or reload the page. If you have scrolled or jumped far away, **Go to last watched** (filter bar)
 brings you back to it, even in a huge list. Nothing about this is stored: it only lives in the open page.
 
 (The player itself is the browser's: which formats *play* still depends on its codecs. For the rest use "Play in PotPlayer / VLC".)
 ## Settings: file formats
 
-**Settings** (top bar, `settings/`) controls which file extensions the app registers, so you are not limited to my list:
+**Settings** (under Configuration, `settings/`) controls which file extensions the app registers, so you are not limited to my list:
 
 - **Videos** and **Images** are listed with the number of library files that use each format.
 - **Add a format:** type the extension without the dot (`mpg`), pick Video or Image, and optionally the MIME type (what the file is
@@ -239,13 +259,13 @@ brings you back to it, even in a huge list. Nothing about this is stored: it onl
 - Safety: programs, scripts and web pages (`exe`, `php`, `html`, `js`, ...) are refused as formats, and the list can never be empty.
 - `.ts` is special: it is also the extension of TypeScript source, so a `.ts` file is only added if its content really is an MPEG
   transport stream (a 0x47 sync byte every 188 bytes). TypeScript files in the same folder are skipped.
-- Permanent deletion stays strict: only files whose extension is a known media format can be deleted from disk through the app.
+- Deleting stays strict: only files whose extension is a known media format can be deleted from disk through the app.
 - The list is stored in the `media_format` table (created and filled automatically in SQLite; on MySQL run
   `db/migrations/006-media-formats.mysql.sql` once). Image thumbnails need GD to decode the format (jpg, png, gif, webp, bmp, avif);
   other image formats are shown as the original file if your browser can display them.
 ## Video length filter
 
-Sidebar "Video length": Under 5 min, 5-10, 10-20, 20-30, 30-60, 1 hour or more, or **Custom...** (from / to in minutes).
+The filter bar's video length list: Under 5 min, 5-10, 10-20, 20-30, 30-60, 1 hour or more, or **Custom...** (from / to in minutes).
 A range includes its lower end and excludes its upper end (`5-10` = 5:00 up to, not including, 10:00). Only videos whose length
 is known match - lengths are read when previews are generated. The sort menu has "Shortest video" next to "Longest video".
 
@@ -272,25 +292,41 @@ can drag / use the arrows to reorder, remove entries (the file stays in the libr
 
 ## Rescan folders
 
-Every folder you add through "Add files" is remembered. **Folders** (sidebar, Tools) lists them with how many files each has;
+Every folder you add through "Add files" is remembered. **Library tools -> Folders and rescan** (Configuration) lists them with how many files each has;
 **Rescan** adds files that appeared since (new files only - nothing is ever removed or changed), **Rescan all** does every
 folder, **Forget** stops remembering one (its files stay). Whether sub-folders are included is remembered per folder and
 can be toggled. It also suggests folders that already hold most of your files but aren't remembered yet.
 
 ## Duplicates
 
-`duplicates/` (sidebar Tools -> "Find duplicates"):
+`duplicates/` (Configuration -> Library tools -> "Find duplicates"):
 
 - **Identical files** = same size *and* same fingerprint (SHA-1 of the size plus 1 MB from the start, middle and end; whole file
   when it is 3 MB or less). Only files that share a size are read at all, so scanning a big library is quick. "Scan" works in
   slices and shows progress; you can stop it and continue later. A file that can't be read is never reported as a duplicate.
 - **Same length + resolution** is a hint list (probably the same video in another quality) - it is not proof.
-- For each group you pick the one to **keep** (the highest resolution / largest / oldest is pre-selected), then either
-  **Remove the others from the library** (files stay on disk) or **Delete the others from disk** (permanent, confirmed, logged
-  like any deletion). "Move tags and playlist places to the kept file" (on by default) merges the copies' tags and playlist
-  entries into the kept file first. "Keep suggested & delete the rest" does that for every group shown after typing DELETE.
+- In each group you **tick the files to get rid of** (all but the suggested keeper - highest resolution / largest / oldest - start
+  ticked; untick any others you want to keep), then either **Remove ticked from the library** (files stay on disk) or **Delete
+  ticked from disk** (to the Recycle Bin, confirmed, logged like any deletion). At least one file always stays. "Move tags and playlist
+  places to the kept file" (on by default) merges the ticked copies' tags and playlist entries into the suggested file (or the
+  first unticked one) first. "Keep suggested & delete the rest" does that for every group shown after typing DELETE.
+- **Play** on a video opens it in a player in a new tab (`play.php`), using the player settings from the Settings page.
 - Nothing is removed unless the files are genuinely in one group with the file you keep.
 - Tables/columns added by `db/migrations/005-folders-playlists-duplicates.mysql.sql` (fresh installs already have them).
+
+## Auto tag
+
+`auto-tag/` (Configuration -> "Auto tag"): pick a category and press **Auto tag**. Every tag in it is compared with the file
+names (capitals, punctuation and the extension are ignored).
+
+- **Full match** - the whole tag is in the name as whole words: added at once and listed under **Done**.
+- **Partial match** - only some of its words (3 letters or more) are there, or it is buried in other text ("JaneDoe", "cat" in
+  "category"): listed under **Pending** per tag, nothing ticked; tick what you want and press **Add ticked** (they move to Done).
+- Videos in both lists open in **VLC / PotPlayer** (whichever is installed; otherwise a browser tab). The lists are only for the
+  current run - nothing records which tags were added automatically.
+- **Undo** takes back everything added since you pressed Auto tag; **Undo selected** only what was added to the files ticked in
+  Done (both only until you leave the page).
+- **Only some files:** in the library, **Auto tag...** in the selection bar covers the ticked files. The *Auto tag these...* button that used the current filter is gone from the library page. It opens in a new tab; reload the library to see new counts.
 
 ## Big libraries: the sliding window (and the Display settings)
 
@@ -316,10 +352,13 @@ Only a limited number of tiles is ever in the page, however many files you have.
   page keeps at least enough tiles to fill the screen, even if your maximum is lower.
 - API: `api/library.php?offset=ROW&limit=COUNT` (limit capped at 200 per request) alongside the older `page=`.
 
-## Deleting files (permanent)
+## Deleting files (to the Recycle Bin)
 
 Tick files and press **Delete from disk** in the bulk bar, or open a file and use **Delete from disk** in its side
-panel. This deletes the real file from your computer - it does **not** go to the Recycle Bin and can't be undone.
+panel. The files are moved to the **Recycle Bin** (Windows; the trash on Linux), so you can restore them from there.
+The app never deletes a file for good: emptying the Recycle Bin is up to you. If the bin cannot take a file (open in
+another program, no permission, a drive without a Recycle Bin) the file is left alone and the message says so. The same
+goes for the original after "Playable copies", copies you discard, and files removed in the duplicate finder.
 
 - **Confirmation:** a red dialog shows how many files, their total size and the first few names. For more than one
   file you must type `DELETE`; for a single file the focus starts on *Cancel*, and Enter/Esc never confirm.
@@ -331,7 +370,7 @@ panel. This deletes the real file from your computer - it does **not** go to the
 - **If it can't be deleted** (open in another program, read-only, no permission) the file *and* its entry/tags are
   kept and the message says which. Other files in the same batch are still deleted. A file that is already gone just
   has its entry cleaned up.
-- **Log:** every deleted file is appended to `storage/deleted.log` (time, id, size, path; `DELETE_LOG` in the config)
+- **Log:** every file moved to the Recycle Bin is appended to `storage/deleted.log` (time, id, size, path; `DELETE_LOG` in the config)
   so there is a record of what was removed.
 - *Remove from library* is the safe one: it only forgets the entry and never touches files.
 
@@ -347,7 +386,7 @@ panel. This deletes the real file from your computer - it does **not** go to the
   thumbnails.
 
 ```
-index.php / tag-manager/   pages          assets/   CSS + JS (no framework, no build step)
+index.php / tags/   pages          assets/   CSS + JS (no framework, no build step)
 api/                       JSON endpoints core/     PHP classes (all SQL lives here)
 file.php  thumb.php        streaming      db/       schemas (sqlite + mysql) and migrations
 common/                    bootstrap      tests/    backend tests

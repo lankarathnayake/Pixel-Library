@@ -95,7 +95,7 @@ class Library {
 					$existing++;
 					$refresh->execute([$size, $mtime, $id]);
 					if ((int) $known['size'] !== $size) { // the file changed: what was worked out from its old content is stale
-						$pdo->prepare('UPDATE media SET content_hash = NULL WHERE id = ?')->execute([$id]);
+						$pdo->prepare('UPDATE media SET content_hash = ? WHERE id = ?')->execute([Duplicates::hashFile($real, $size), $id]);
 						if ($known['type'] === 'video') {
 							VideoThumbs::retryOne($id);
 						}
@@ -109,7 +109,8 @@ class Library {
 					}
 					$insert->execute([$real, Paths::hash($real), basename($real), $kind['ext'], $kind['type'], $size, $mtime, $w, $h]);
 					$added++;
-					$touched[] = (int) $pdo->lastInsertId();
+					$touched[] = $newId = (int) $pdo->lastInsertId();
+					$pdo->prepare('UPDATE media SET content_hash = ? WHERE id = ?')->execute([Duplicates::hashFile($real, $size), $newId]); // fingerprint
 				}
 
 				if (++$n % self::CHUNK === 0) { // keep transactions small on big folders
@@ -137,12 +138,44 @@ class Library {
 	 */
 	public static function search(array $f, int $page = 1, int $perPage = 60, ?int $offset = null): array {
 		$pdo = Db::pdo();
+		[$whereSql, $args] = self::where($f);
+		$order =self::SORTS[$f['sort'] ?? ''] ?? self::SORTS['added_desc'];
+		$page = max(1, $page);
+		$perPage = max(1, min(200, $perPage));
+		// An explicit $offset (any row, not just a page boundary) lets the UI load a sliding window of the list.
+		$offset = $offset !== null ? max(0, $offset) : ($page - 1) * $perPage;
+
+		$count = $pdo->prepare("SELECT COUNT(*) FROM media m $whereSql");
+		$count->execute($args);
+		$total = (int) $count->fetchColumn();
+
+		$stmt = $pdo->prepare(
+			'SELECT ' . self::LIST_COLUMNS . " FROM media m $whereSql ORDER BY $order LIMIT $perPage OFFSET $offset"
+		);
+		$stmt->execute($args);
+		$items = self::listItems($stmt->fetchAll());
+
+		return ['items' => $items, 'total' => $total, 'has_more' => $offset + count($items) < $total];
+	}
+
+	/** Ids of every file matching the same filters as search(). @return int[] */
+	public static function matchingIds(array $f): array {
+		[$whereSql, $args] = self::where($f);
+		$stmt = Db::pdo()->prepare("SELECT m.id FROM media m $whereSql");
+		$stmt->execute($args);
+		return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+	}
+
+	/** @return array{0:string, 1:array} the WHERE clause (on "media m") and its arguments for a set of filters */
+	private static function where(array $f): array {
+		$pdo = Db::pdo();
 		$where = [];
 		$args = [];
 
 		foreach (preg_split('/\s+/', trim((string) ($f['q'] ?? '')), -1, PREG_SPLIT_NO_EMPTY) as $word) {
-			$where[] = "m.path LIKE ? ESCAPE '!'";
-			$args[] = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $word) . '%';
+			$where[] = "(m.path LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM media_keyword mk JOIN keyword k ON k.id = mk.keyword_id WHERE mk.media_id = m.id AND k.name LIKE ? ESCAPE '!'))";
+			$like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $word) . '%';
+			array_push($args, $like, $like);
 		}
 
 		if (in_array($f['type'] ?? '', ['image', 'video'], true)) {
@@ -172,7 +205,8 @@ class Library {
 			$where[] = 'NOT EXISTS (SELECT 1 FROM media_term x WHERE x.media_id = m.id)';
 		}
 
-		// Faceted filter: OR within a category, AND across categories.
+		// Faceted filter: OR within a category, AND across categories - or AND within the categories listed in all_cats.
+		$allCats = array_map('intval', (array) ($f['all_cats'] ?? []));
 		$termIds = array_values(array_unique(array_filter(array_map('intval', (array) ($f['terms'] ?? [])), fn($i) => $i > 0)));
 		if ($termIds) {
 			$stmt = $pdo->prepare('SELECT id, category_id FROM term WHERE id IN (' . Db::placeholders(count($termIds)) . ')');
@@ -184,7 +218,14 @@ class Library {
 			if (!$byCat) {
 				$where[] = '1 = 0'; // filter references terms that no longer exist
 			}
-			foreach ($byCat as $ids) {
+			foreach ($byCat as $catId => $ids) {
+				if (in_array($catId, $allCats, true)) {
+					foreach ($ids as $one) {
+						$where[] = 'EXISTS (SELECT 1 FROM media_term x WHERE x.media_id = m.id AND x.term_id = ?)';
+						$args[] = $one;
+					}
+					continue;
+				}
 				$where[] = 'EXISTS (SELECT 1 FROM media_term x WHERE x.media_id = m.id AND x.term_id IN (' . Db::placeholders(count($ids)) . '))';
 				array_push($args, ...$ids);
 			}
@@ -197,24 +238,7 @@ class Library {
 			array_push($args, ...$notIds);
 		}
 
-		$whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
-		$order =self::SORTS[$f['sort'] ?? ''] ?? self::SORTS['added_desc'];
-		$page = max(1, $page);
-		$perPage = max(1, min(200, $perPage));
-		// An explicit $offset (any row, not just a page boundary) lets the UI load a sliding window of the list.
-		$offset = $offset !== null ? max(0, $offset) : ($page - 1) * $perPage;
-
-		$count = $pdo->prepare("SELECT COUNT(*) FROM media m $whereSql");
-		$count->execute($args);
-		$total = (int) $count->fetchColumn();
-
-		$stmt = $pdo->prepare(
-			'SELECT ' . self::LIST_COLUMNS . " FROM media m $whereSql ORDER BY $order LIMIT $perPage OFFSET $offset"
-		);
-		$stmt->execute($args);
-		$items = self::listItems($stmt->fetchAll());
-
-		return ['items' => $items, 'total' => $total, 'has_more' => $offset + count($items) < $total];
+		return [$where ? 'WHERE ' . implode(' AND ', $where) : '', $args];
 	}
 
 	/** The same item shape as search(), for specific ids (used to refresh tiles in place). */
@@ -228,7 +252,7 @@ class Library {
 		return self::listItems($stmt->fetchAll());
 	}
 
-	private const LIST_COLUMNS = 'm.id, m.name, m.type, m.ext, m.size, m.width, m.height, m.duration, m.is_missing, m.is_favorite, m.thumb_status';
+	private const LIST_COLUMNS = 'm.id, m.name, m.type, m.ext, m.size, m.width, m.height, m.duration, m.is_missing, m.is_favorite, m.thumb_status, m.added_at';
 
 	/** Rows -> API items. Videos also carry `thumbs`: the time (seconds) of each preview frame, in order. */
 	private static function listItems(array $rows): array {
@@ -246,6 +270,7 @@ class Library {
 				'type' => $r['type'],
 				'ext' => $r['ext'],
 				'size' => (int) $r['size'],
+				'added_at' => $r['added_at'],
 				'width' => $r['width'] === null ? null : (int) $r['width'],
 				'height' => $r['height'] === null ? null : (int) $r['height'],
 				'is_missing' => (bool) $r['is_missing'],
@@ -290,6 +315,7 @@ class Library {
 			'added_at' => $r['added_at'],
 			'file_mtime' => $r['file_mtime'],
 			'terms' => Taxonomy::forMedia([$id])[$id] ?? [],
+			'keywords' => Keywords::forMedia($id),
 		];
 	}
 
@@ -337,7 +363,7 @@ class Library {
 	}
 
 	/**
-	 * PERMANENTLY deletes files from disk (no Recycle Bin), then removes their library entries, tags and
+	 * Moves files to the Recycle Bin (never a permanent delete), then removes their library entries, tags and
 	 * preview thumbnails. Only files registered in the library can be deleted, and each one is re-verified first:
 	 * it must still be exactly where it was registered (a folder swapped for a link/junction is refused), be a
 	 * regular file of a supported type, and be inside the allowed folders. If the file cannot be deleted
@@ -354,6 +380,7 @@ class Library {
 		$cleanup = []; // ids whose entries should now go
 
 		foreach (array_chunk($ids, self::CHUNK) as $chunk) {
+			$todo = [];
 			$stmt = Db::pdo()->prepare('SELECT id, path, path_hash, name FROM media WHERE id IN (' . Db::placeholders(count($chunk)) . ')');
 			$stmt->execute($chunk);
 			foreach ($stmt->fetchAll() as $row) {
@@ -384,23 +411,21 @@ class Library {
 					continue;
 				}
 
-				$size = (int) @filesize($real);
-				$deleted = false;
-				for ($try = 0; $try < 3 && !$deleted; $try++) { // a just-closed video stream may still hold the file for a moment
-					if ($try > 0) {
-						usleep(250000);
-					}
-					$deleted = @unlink($real);
-				}
-				if (!$deleted) {
-					$fail('Could not be deleted - it is in use by another program, read-only, or you lack permission.');
+				$todo[$real] = ['id' => $id, 'size' => (int) @filesize($real), 'fail' => $fail];
+			}
+			// to the Recycle Bin in one go; a file the bin cannot take stays where it is, with its entry
+			$moved = Recycle::send(array_keys($todo));
+			foreach ($todo as $real => $t) {
+				if (empty($moved[$real])) {
+					($t['fail'])('Could not be moved to the Recycle Bin - it is open in another program, read-only, you lack permission, or the drive has no Recycle Bin. It was not deleted.');
 					continue;
 				}
 				$res['deleted']++;
-				$res['bytes'] += $size;
-				$cleanup[] = $id;
-				self::logDeletion($id, $size, $real);
+				$res['bytes'] += $t['size'];
+				$cleanup[] = $t['id'];
+				self::logDeletion($t['id'], $t['size'], $real);
 			}
+			$todo = [];
 		}
 
 		if ($cleanup) {

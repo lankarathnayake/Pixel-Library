@@ -1,13 +1,13 @@
 <?php
 /**
- * GET  api/library.php               search/list media (q, type, terms[], not_terms[], untagged, favorite, missing, sort, page | offset+limit)
+ * GET  api/library.php               search/list media (q, type, terms[], all_cats[], not_terms[], untagged, favorite, missing, sort, page | offset+limit)
  * GET  api/library.php?id=N          one media item's details
  * GET  api/library.php?ids=1,2,3     several items, in the list shape (to refresh tiles)
  * GET  api/library.php?thumbs=status video preview queue counts + whether ffmpeg is available
  * POST api/library.php  {action: add | remove | delete_files | favorite | reveal | check | thumbs_run | thumbs_queue | thumbs_retry}
  *   favorite {ids, on}                 sets / clears the heart;  reveal {id} shows the file in Explorer
  *   remove {ids}                       takes files out of the library only (files stay on disk)
- *   delete_files {ids, confirm:"DELETE"}  PERMANENTLY deletes the files from disk + their entries/tags/previews
+ *   delete_files {ids, confirm:"DELETE"}  moves the files to the Recycle Bin + removes their entries/tags/previews
  *   thumbs_queue {ids, force}  queue specific videos; thumbs_run {ids?} works only on those (else the whole queue)
  */
 require_once __DIR__ . '/../common/bootstrap.php';
@@ -74,7 +74,7 @@ api_run(function () {
 			return Library::checkMissing();
 
 		case 'delete_files':
-			// PERMANENT. The explicit confirm word stops a stray or replayed request from deleting anything.
+			// The files go to the Recycle Bin. The explicit confirm word stops a stray or replayed request from deleting anything.
 			if (($in['confirm'] ?? '') !== 'DELETE') {
 				throw new ApiException('Deleting files needs explicit confirmation.');
 			}

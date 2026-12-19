@@ -42,6 +42,8 @@ api_run(function () {
 			return ['file' => Playlists::saveFile($id)];
 		case 'play':
 			return Playlists::play($id, (string) ($in['player'] ?? ''));
+		case 'videos_of':
+			return ['ids' => Playlists::videosOf((string) ($in['kind'] ?? ''), $id)];
 		case 'play_files':
 			return Playlists::playFiles($ids('media_ids'), (string) ($in['player'] ?? ''));
 	}

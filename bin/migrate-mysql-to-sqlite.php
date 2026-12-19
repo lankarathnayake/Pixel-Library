@@ -41,7 +41,7 @@ require __DIR__ . '/../common/autoload.php';
 
 // Parents before children (foreign keys).
 const TABLES = ['media_format', 'media', 'media_thumb', 'category', 'term', 'media_term', 'actor_profile', 'field_def', 'actor_field_value',
-	'talent_list', 'talent_list_actor', 'library_folder', 'playlist', 'playlist_item'];
+	'library_folder', 'playlist', 'playlist_item'];
 
 if (!in_array('pdo_mysql', get_loaded_extensions(), true)) {
 	fwrite(STDERR, "The pdo_mysql extension is not loaded in this PHP (start.bat's php.standalone.ini loads it; or run this with XAMPP's php.exe).\n");

@@ -17,10 +17,9 @@ require_once __DIR__ . '/../common/bootstrap.php';
 	<a class="brand" href="./">Pixel Library</a>
 	<span class="crumb">Playlists</span>
 	<span class="spacer"></span>
-	<a class="btn" href="tag-manager/">Tag Manager</a>
+	<a class="btn" href="configuration/">Configuration</a>
 	<a class="btn" href="duplicates/">Find duplicates</a>
-	<a class="btn" href="settings/">Settings</a>
-	<a class="btn" href="./">&larr; Library</a>
+	<a class="btn" href="index.php">&larr; Home</a>
 </header>
 
 <div class="pl-page">
@@ -65,5 +64,6 @@ require_once __DIR__ . '/../common/bootstrap.php';
 <div id="toast" class="toast" hidden></div>
 <script src="<?= asset('assets/common.js') ?>"></script>
 <script src="<?= asset('assets/playlists.js') ?>"></script>
+<script src="<?= asset('assets/icons.js') ?>"></script>
 </body>
 </html>

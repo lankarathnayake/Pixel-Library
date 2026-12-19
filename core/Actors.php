@@ -1,8 +1,8 @@
 <?php
 
 /**
- * Actor profiles. An "actor" is a term (an entry of a category such as Actors); its profile adds a full name,
- * date of birth, star rating and notes, values for the custom text fields you define, and membership of talent lists.
+ * Actor profiles. An "actor" is a term (an entry of a category such as Actors); its profile adds a photo, notes and
+ * values for the custom text fields you define.
  * Tags themselves (name, files tagged) stay in Taxonomy; this class only holds the extra information.
  * All SQL is plain (no ON DUPLICATE KEY etc.) and deletes are explicit, so it stays portable.
  */
@@ -14,10 +14,6 @@ class Actors {
 	private const SORTS = [
 		'name_asc'    => 't.name ASC',
 		'name_desc'   => 't.name DESC',
-		'rating_desc' => '(p.rating IS NULL) ASC, p.rating DESC, t.name ASC',
-		'rating_asc'  => '(p.rating IS NULL) ASC, p.rating ASC, t.name ASC',
-		'age_asc'     => '(p.dob IS NULL) ASC, p.dob DESC, t.name ASC', // youngest first
-		'age_desc'    => '(p.dob IS NULL) ASC, p.dob ASC, t.name ASC',  // oldest first
 		'files_desc'  => 'files DESC, t.name ASC',
 		'files_asc'   => 'files ASC, t.name ASC',
 		'added_desc'  => 't.id DESC',
@@ -26,7 +22,7 @@ class Actors {
 
 	// ---------------------------------------------------------------- reading
 
-	/** Everything the page needs to start: categories (+ which one is "the" actors category), fields and lists. */
+	/** Everything the page needs to start: categories (+ which one is "the" actors category) and fields. */
 	public static function meta(): array {
 		$pdo = Db::pdo();
 		$cats = $pdo->query('SELECT id, name FROM category ORDER BY id')->fetchAll();
@@ -43,12 +39,11 @@ class Actors {
 			'categories' => array_map(fn($c) => ['id' => (int) $c['id'], 'name' => $c['name']], $cats),
 			'default_category' => $default,
 			'fields' => self::fields(),
-			'lists' => self::lists(),
 		];
 	}
 
 	/**
-	 * @param array $f q (search words), sort, min_rating (1-5), list (list id)
+	 * @param array $f q (search words), sort
 	 * @return array{actors: array, total: int, has_more: bool}
 	 */
 	public static function search(int $categoryId, array $f, int $offset = 0, int $limit = 60): array {
@@ -58,24 +53,11 @@ class Actors {
 
 		foreach (preg_split('/\s+/', trim((string) ($f['q'] ?? '')), -1, PREG_SPLIT_NO_EMPTY) as $word) {
 			$like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $word) . '%';
-			$where[] = "(t.name LIKE ? ESCAPE '!' OR p.full_name LIKE ? ESCAPE '!' OR p.notes LIKE ? ESCAPE '!'
-				OR EXISTS (SELECT 1 FROM actor_field_value v WHERE v.term_id = t.id AND v.value LIKE ? ESCAPE '!'))";
-			array_push($args, $like, $like, $like, $like);
+			$where[] = "(t.name LIKE ? ESCAPE '!' OR p.notes LIKE ? ESCAPE '!'
+				OR EXISTS (SELECT 1 FROM actor_field_value v JOIN field_def d ON d.id = v.field_id
+					WHERE v.term_id = t.id AND (d.category_id IS NULL OR d.category_id = t.category_id) AND v.value LIKE ? ESCAPE '!'))";
+			array_push($args, $like, $like, $like);
 		}
-		$min = (int) ($f['min_rating'] ?? 0);
-		if ($min >= 1 && $min <= 5) {
-			$where[] = 'p.rating >= ?';
-			$args[] = $min;
-		}
-		if (!empty($f['unrated'])) {
-			$where[] = 'p.rating IS NULL';
-		}
-		$list = (int) ($f['list'] ?? 0);
-		if ($list > 0) {
-			$where[] = 'EXISTS (SELECT 1 FROM talent_list_actor la WHERE la.term_id = t.id AND la.list_id = ?)';
-			$args[] = $list;
-		}
-
 		$whereSql = 'WHERE ' . implode(' AND ', $where);
 		$order = self::SORTS[$f['sort'] ?? ''] ?? self::SORTS['name_asc'];
 		$limit = max(1, min(200, $limit));
@@ -87,27 +69,26 @@ class Actors {
 		$total = (int) $count->fetchColumn();
 
 		$stmt = $pdo->prepare(
-			"SELECT t.id, t.name, p.full_name, p.dob, p.rating, p.photo,
+			"SELECT t.id, t.name, p.photo,
 			        (SELECT COUNT(*) FROM media_term x WHERE x.term_id = t.id) AS files,
-			        (SELECT COUNT(*) FROM term_binding b WHERE b.term_id = t.id) AS bound
+			        (SELECT COUNT(*) FROM term_binding b WHERE b.term_id = t.id) AS bound,
+			        (SELECT COUNT(*) FROM term_corner_tag c WHERE c.term_id = t.id) AS corner,
+			        (SELECT COUNT(*) FROM term_info4_tag i WHERE i.term_id = t.id) AS info4,
+			        (SELECT COUNT(*) FROM term_info5_tag j WHERE j.term_id = t.id) AS info5
 			 $from $whereSql ORDER BY $order LIMIT $limit OFFSET $offset"
 		);
 		$stmt->execute($args);
 		$rows = $stmt->fetchAll();
 
-		$ids = array_map(fn($r) => (int) $r['id'], $rows);
-		$lists = self::listsFor($ids);
 		$actors = array_map(fn($r) => [
 			'id' => (int) $r['id'],
 			'name' => $r['name'],
-			'full_name' => $r['full_name'],
-			'dob' => $r['dob'],
-			'age' => self::age($r['dob']),
-			'rating' => $r['rating'] === null ? null : (int) $r['rating'],
 			'photo' => $r['photo'],
 			'files' => (int) $r['files'],
 			'bound' => (int) $r['bound'],
-			'lists' => $lists[(int) $r['id']] ?? [],
+			'corner' => (int) $r['corner'],
+			'info4' => (int) $r['info4'],
+			'info5' => (int) $r['info5'],
 		], $rows);
 
 		return ['actors' => $actors, 'total' => $total, 'has_more' => $offset + count($actors) < $total];
@@ -117,7 +98,7 @@ class Actors {
 	public static function profile(int $termId): ?array {
 		$pdo = Db::pdo();
 		$stmt = $pdo->prepare(
-			'SELECT t.id, t.name, t.category_id, c.name AS category, p.full_name, p.dob, p.rating, p.notes, p.photo,
+			'SELECT t.id, t.name, t.category_id, c.name AS category, p.notes, p.photo,
 			        (SELECT COUNT(*) FROM media_term x WHERE x.term_id = t.id) AS files
 			 FROM term t JOIN category c ON c.id = t.category_id LEFT JOIN actor_profile p ON p.term_id = t.id
 			 WHERE t.id = ?'
@@ -133,35 +114,18 @@ class Actors {
 		foreach ($vals->fetchAll() as $v) {
 			$byField[(int) $v['field_id']] = $v['value'];
 		}
-		$fields = array_map(fn($d) => $d + ['value' => $byField[$d['id']] ?? ''], self::fields());
-		$mine = self::listsFor([$termId])[$termId] ?? [];
+		$fields = array_map(fn($d) => $d + ['value' => $byField[$d['id']] ?? ''], self::fields((int) $r['category_id']));
 
 		return [
 			'id' => (int) $r['id'],
 			'name' => $r['name'],
 			'category_id' => (int) $r['category_id'],
 			'category' => $r['category'],
-			'full_name' => $r['full_name'],
-			'dob' => $r['dob'],
-			'age' => self::age($r['dob']),
-			'rating' => $r['rating'] === null ? null : (int) $r['rating'],
 			'notes' => $r['notes'],
 			'photo' => $r['photo'],
 			'files' => (int) $r['files'],
 			'fields' => $fields,
-			'lists' => array_map(fn($l) => $l['id'], $mine),
 		];
-	}
-
-	public static function age(?string $dob): ?int {
-		if ($dob === null || $dob === '') {
-			return null;
-		}
-		try {
-			return (int) (new DateTime($dob))->diff(new DateTime('today'))->y;
-		} catch (Exception $e) {
-			return null;
-		}
 	}
 
 	// ---------------------------------------------------------------- writing profiles
@@ -194,8 +158,7 @@ class Actors {
 	}
 
 	/**
-	 * Saves a profile: name (renames the tag), full name, date of birth, rating, notes, custom field values and list
-	 * membership. Only the keys present in $in are touched.
+	 * Saves a profile: name (renames the tag), notes and custom field values. Only the keys present in $in are touched.
 	 */
 	public static function save(int $termId, array $in): array {
 		if (self::profile($termId) === null) {
@@ -209,19 +172,6 @@ class Actors {
 			}
 
 			$cols = [];
-			if (array_key_exists('full_name', $in)) {
-				$v = trim((string) $in['full_name']);
-				if (mb_strlen($v) > 150) {
-					throw new ApiException('Full name is too long (max 150 characters).');
-				}
-				$cols['full_name'] = $v === '' ? null : $v;
-			}
-			if (array_key_exists('dob', $in)) {
-				$cols['dob'] = self::cleanDob($in['dob']);
-			}
-			if (array_key_exists('rating', $in)) {
-				$cols['rating'] = self::cleanRating($in['rating']);
-			}
 			if (array_key_exists('notes', $in)) {
 				$v = trim((string) $in['notes']);
 				if (mb_strlen($v) > 5000) {
@@ -234,7 +184,7 @@ class Actors {
 			}
 
 			if (isset($in['fields']) && is_array($in['fields'])) {
-				$defined = array_column(self::fields(), 'id');
+				$defined = array_column(self::profile($termId)['fields'], 'id');
 				foreach ($in['fields'] as $fieldId => $value) {
 					if (!in_array((int) $fieldId, $defined, true)) {
 						continue; // unknown / deleted field
@@ -247,9 +197,6 @@ class Actors {
 				}
 			}
 
-			if (isset($in['lists']) && is_array($in['lists'])) {
-				self::setLists($termId, array_map('intval', $in['lists']));
-			}
 			$pdo->commit();
 		} catch (Throwable $e) {
 			if ($pdo->inTransaction()) {
@@ -258,41 +205,6 @@ class Actors {
 			throw $e;
 		}
 		return self::profile($termId);
-	}
-
-	/** Sets (1-5) or clears (null) the star rating. */
-	public static function rate(int $termId, $rating): void {
-		if (self::profile($termId) === null) {
-			throw new ApiException('That actor does not exist.', 404);
-		}
-		self::writeProfile($termId, ['rating' => self::cleanRating($rating)]);
-	}
-
-	private static function cleanRating($v): ?int {
-		if ($v === null || $v === '' || (int) $v === 0) {
-			return null;
-		}
-		$n = (int) $v;
-		if ($n < 1 || $n > 5) {
-			throw new ApiException('A rating is 1 to 5 stars.');
-		}
-		return $n;
-	}
-
-	private static function cleanDob($v): ?string {
-		$v = trim((string) $v);
-		if ($v === '') {
-			return null;
-		}
-		$d = DateTime::createFromFormat('!Y-m-d', $v);
-		$errs = DateTime::getLastErrors();
-		if ($d === false || $d->format('Y-m-d') !== $v || ($errs && ($errs['warning_count'] || $errs['error_count']))) {
-			throw new ApiException('Date of birth must be a real date (YYYY-MM-DD).');
-		}
-		if ($d > new DateTime('today') || (int) $d->format('Y') < 1900) {
-			throw new ApiException('Date of birth must be between 1900 and today.');
-		}
-		return $v;
 	}
 
 	/** Insert-or-update of the profile row (portable: look first). */
@@ -313,18 +225,6 @@ class Actors {
 		$pdo->prepare('DELETE FROM actor_field_value WHERE term_id = ? AND field_id = ?')->execute([$termId, $fieldId]);
 		if ($value !== '') {
 			$pdo->prepare('INSERT INTO actor_field_value (term_id, field_id, value) VALUES (?, ?, ?)')->execute([$termId, $fieldId, $value]);
-		}
-	}
-
-	private static function setLists(int $termId, array $listIds): void {
-		$pdo = Db::pdo();
-		$valid = array_column(self::lists(), 'id');
-		$pdo->prepare('DELETE FROM talent_list_actor WHERE term_id = ?')->execute([$termId]);
-		$ins = $pdo->prepare('INSERT INTO talent_list_actor (list_id, term_id) VALUES (?, ?)');
-		foreach (array_unique($listIds) as $id) {
-			if (in_array($id, $valid, true)) {
-				$ins->execute([$id, $termId]);
-			}
 		}
 	}
 
@@ -362,16 +262,16 @@ class Actors {
 			foreach ($photos->fetchAll(PDO::FETCH_COLUMN) as $name) {
 				self::deletePhotoFile((string) $name);
 			}
-			foreach (['actor_profile', 'actor_field_value', 'talent_list_actor'] as $table) {
+			foreach (['actor_profile', 'actor_field_value'] as $table) {
 				$pdo->prepare("DELETE FROM $table WHERE term_id IN ($in)")->execute($chunk);
 			}
 		}
 	}
 
 	/**
-	 * Folds everything that hangs off term $sourceId into term $targetId (used when two terms are merged): profile details
-	 * (the target's values win; blanks are filled from the source, and notes that differ are kept together), custom field
-	 * values the target does not have, and talent-list memberships. Nothing is lost except values the target already has.
+	 * Folds everything that hangs off term $sourceId into term $targetId (used when two terms are merged): the photo and notes
+	 * (the target's win; blanks are filled from the source, and notes that differ are kept together) and the custom field
+	 * values the target does not have. Nothing is lost except values the target already has.
 	 * Runs inside the caller's transaction; the source's rows are gone afterwards.
 	 * @return string|null a photo file that is no longer used - delete it (deletePhotoFile) once the transaction has committed
 	 */
@@ -380,7 +280,7 @@ class Actors {
 		$blank = fn($v) => $v === null || trim((string) $v) === '';
 		$unusedPhoto = null;
 
-		$get = $pdo->prepare('SELECT full_name, dob, rating, notes, photo FROM actor_profile WHERE term_id = ?');
+		$get = $pdo->prepare('SELECT notes, photo FROM actor_profile WHERE term_id = ?');
 		$get->execute([$sourceId]);
 		$src = $get->fetch();
 		$get->closeCursor();
@@ -392,10 +292,8 @@ class Actors {
 				$pdo->prepare('UPDATE actor_profile SET term_id = ? WHERE term_id = ?')->execute([$targetId, $sourceId]);
 			} else {
 				$set = [];
-				foreach (['full_name', 'dob', 'rating', 'photo'] as $col) {
-					if ($blank($dst[$col]) && !$blank($src[$col])) {
-						$set[$col] = $src[$col];
-					}
+				if ($blank($dst['photo']) && !$blank($src['photo'])) {
+					$set['photo'] = $src['photo'];
 				}
 				if (!$blank($src['notes'])) {
 					if ($blank($dst['notes'])) {
@@ -427,18 +325,6 @@ class Actors {
 		}
 		$pdo->prepare('DELETE FROM actor_field_value WHERE term_id = ?')->execute([$sourceId]);
 
-		// talent lists: the target joins every list the source was on
-		$lists = $pdo->prepare('SELECT list_id FROM talent_list_actor WHERE term_id = ?');
-		$lists->execute([$targetId]);
-		$targetLists = array_flip(array_map('intval', $lists->fetchAll(PDO::FETCH_COLUMN)));
-		$lists->execute([$sourceId]);
-		foreach (array_map('intval', $lists->fetchAll(PDO::FETCH_COLUMN)) as $listId) {
-			if (!isset($targetLists[$listId])) {
-				$pdo->prepare('INSERT INTO talent_list_actor (list_id, term_id) VALUES (?, ?)')->execute([$listId, $targetId]);
-			}
-		}
-		$pdo->prepare('DELETE FROM talent_list_actor WHERE term_id = ?')->execute([$sourceId]);
-
 		return $unusedPhoto;
 	}
 
@@ -457,6 +343,17 @@ class Actors {
 		if (self::profile($termId) === null) {
 			throw new ApiException('That actor does not exist.', 404);
 		}
+		$name = self::storeImage($path);
+		$old = self::profile($termId)['photo'];
+		self::writeProfile($termId, ['photo' => $name]);
+		if ($old) {
+			self::deletePhotoFile($old);
+		}
+		return $name;
+	}
+
+	/** Checks an image file and copies it into PHOTOS_DIR under a generated name (used by actor photos and category pictures). */
+	public static function storeImage(string $path): string {
 		$size = @filesize($path);
 		if ($size === false || $size <= 0) {
 			throw new ApiException('That file is empty or unreadable.');
@@ -476,11 +373,6 @@ class Actors {
 		if (!@copy($path, rtrim(PHOTOS_DIR, '/\\') . '/' . $name)) {
 			throw new ApiException('The photo could not be saved (is the photos folder writable?).', 500);
 		}
-		$old = self::profile($termId)['photo'];
-		self::writeProfile($termId, ['photo' => $name]);
-		if ($old) {
-			self::deletePhotoFile($old);
-		}
 		return $name;
 	}
 
@@ -499,7 +391,11 @@ class Actors {
 	public static function photoFile(int $termId): ?array {
 		$stmt = Db::pdo()->prepare('SELECT photo FROM actor_profile WHERE term_id = ?');
 		$stmt->execute([$termId]);
-		$name = $stmt->fetchColumn();
+		return self::imageFile($stmt->fetchColumn());
+	}
+
+	/** Absolute path + MIME type of a stored image, or null. */
+	public static function imageFile($name): ?array {
 		if (!is_string($name) || !preg_match('/^[a-f0-9]{12}\.(jpg|png|gif|webp)$/', $name, $m)) { // only names we generated
 			return null;
 		}
@@ -510,38 +406,83 @@ class Actors {
 	public static function deletePhotoFile(string $name): void {
 		if (preg_match('/^[a-f0-9]{12}\.(jpg|png|gif|webp)$/', $name)) { // never delete anything else
 			@unlink(rtrim(PHOTOS_DIR, '/\\') . '/' . $name);
+			Thumbnailer::forgetTiny($name);
 		}
 	}
 
 	// ---------------------------------------------------------------- custom fields
 
-	/** @return array<int, array{id:int, name:string, is_long:bool}> */
-	public static function fields(): array {
-		$rows = Db::pdo()->query('SELECT id, name, is_long FROM field_def ORDER BY id')->fetchAll();
-		return array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'is_long' => (bool) $r['is_long']], $rows);
+	/**
+	 * The fields a category's profiles have (its own and the ones for every category), or all of them.
+	 * @return array<int, array{id:int, name:string, is_long:bool, category_id:?int}>
+	 */
+	public static function fields(?int $categoryId = null): array {
+		$stmt = Db::pdo()->prepare('SELECT id, name, is_long, category_id FROM field_def'
+			. ($categoryId === null ? '' : ' WHERE category_id IS NULL OR category_id = ?') . ' ORDER BY id');
+		$stmt->execute($categoryId === null ? [] : [$categoryId]);
+		return array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'is_long' => (bool) $r['is_long'],
+			'category_id' => $r['category_id'] === null ? null : (int) $r['category_id']], $stmt->fetchAll());
 	}
 
-	public static function addField($name, bool $isLong): int {
+	/** A name must be unique among the fields any one profile can show. */
+	private static function checkFieldName(string $name, ?int $categoryId, int $exceptId = 0): void {
+		$stmt = Db::pdo()->prepare('SELECT COUNT(*) FROM field_def WHERE name = ? AND id <> ?'
+			. ($categoryId === null ? '' : ' AND (category_id IS NULL OR category_id = ?)'));
+		$stmt->execute($categoryId === null ? [$name, $exceptId] : [$name, $exceptId, $categoryId]);
+		if ($stmt->fetchColumn() > 0) {
+			throw new ApiException('A field with that name already exists.', 409);
+		}
+	}
+
+	private static function checkCategory(int $id): void {
+		$stmt = Db::pdo()->prepare('SELECT COUNT(*) FROM category WHERE id = ?');
+		$stmt->execute([$id]);
+		if (!$stmt->fetchColumn()) {
+			throw new ApiException('That category no longer exists.', 404);
+		}
+	}
+
+	public static function addField($name, bool $isLong, ?int $categoryId = null): int {
 		$name = Taxonomy::cleanName($name);
-		$pdo = Db::pdo();
-		if (count(self::fields()) >= self::MAX_FIELDS) {
+		if ($categoryId !== null) {
+			self::checkCategory($categoryId);
+		}
+		if (count(self::fields($categoryId)) >= self::MAX_FIELDS) {
 			throw new ApiException('At most ' . self::MAX_FIELDS . ' custom fields.');
 		}
-		try {
-			$pdo->prepare('INSERT INTO field_def (name, is_long) VALUES (?, ?)')->execute([$name, $isLong ? 1 : 0]);
-		} catch (PDOException $e) {
-			throw Db::isDuplicate($e) ? new ApiException('A field with that name already exists.', 409) : $e;
-		}
+		self::checkFieldName($name, $categoryId);
+		$pdo = Db::pdo();
+		$pdo->prepare('INSERT INTO field_def (name, is_long, category_id) VALUES (?, ?, ?)')->execute([$name, $isLong ? 1 : 0, $categoryId]);
 		return (int) $pdo->lastInsertId();
+	}
+
+	private static function fieldById(int $id): array {
+		foreach (self::fields() as $f) {
+			if ($f['id'] === $id) {
+				return $f;
+			}
+		}
+		throw new ApiException('That field no longer exists.', 404);
 	}
 
 	public static function renameField(int $id, $name): void {
 		$name = Taxonomy::cleanName($name);
-		try {
-			Db::pdo()->prepare('UPDATE field_def SET name = ? WHERE id = ?')->execute([$name, $id]);
-		} catch (PDOException $e) {
-			throw Db::isDuplicate($e) ? new ApiException('A field with that name already exists.', 409) : $e;
-		}
+		self::checkFieldName($name, self::fieldById($id)['category_id'], $id);
+		Db::pdo()->prepare('UPDATE field_def SET name = ? WHERE id = ?')->execute([$name, $id]);
+	}
+
+	/** Limits a field to one category. Values typed for other categories are kept but no longer shown. */
+	public static function assignField(int $id, int $categoryId): void {
+		self::checkCategory($categoryId);
+		self::checkFieldName(self::fieldById($id)['name'], $categoryId, $id);
+		Db::pdo()->prepare('UPDATE field_def SET category_id = ? WHERE id = ?')->execute([$categoryId, $id]);
+	}
+
+	/** Removes a category's own fields and what was typed into them (inside the caller's transaction). */
+	public static function forgetCategoryFields(int $categoryId): void {
+		$pdo = Db::pdo();
+		$pdo->prepare('DELETE FROM actor_field_value WHERE field_id IN (SELECT id FROM field_def WHERE category_id = ?)')->execute([$categoryId]);
+		$pdo->prepare('DELETE FROM field_def WHERE category_id = ?')->execute([$categoryId]);
 	}
 
 	/** Deletes the field and every actor's value for it. */
@@ -556,98 +497,5 @@ class Actors {
 			$pdo->rollBack();
 			throw $e;
 		}
-	}
-
-	// ---------------------------------------------------------------- talent lists
-
-	/** @return array<int, array{id:int, name:string, members:int}> */
-	public static function lists(): array {
-		$rows = Db::pdo()->query(
-			'SELECT l.id, l.name, (SELECT COUNT(*) FROM talent_list_actor a WHERE a.list_id = l.id) AS members
-			 FROM talent_list l ORDER BY l.name'
-		)->fetchAll();
-		return array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'members' => (int) $r['members']], $rows);
-	}
-
-	/** @return array<int, array<int, array{id:int, name:string}>> term id => lists it is on */
-	private static function listsFor(array $termIds): array {
-		$out = [];
-		foreach (array_chunk($termIds, self::CHUNK) as $chunk) {
-			$stmt = Db::pdo()->prepare(
-				'SELECT a.term_id, l.id, l.name FROM talent_list_actor a JOIN talent_list l ON l.id = a.list_id
-				 WHERE a.term_id IN (' . Db::placeholders(count($chunk)) . ') ORDER BY l.name'
-			);
-			$stmt->execute($chunk);
-			foreach ($stmt->fetchAll() as $r) {
-				$out[(int) $r['term_id']][] = ['id' => (int) $r['id'], 'name' => $r['name']];
-			}
-		}
-		return $out;
-	}
-
-	public static function addList($name): int {
-		$name = Taxonomy::cleanName($name);
-		$pdo = Db::pdo();
-		try {
-			$pdo->prepare('INSERT INTO talent_list (name) VALUES (?)')->execute([$name]);
-		} catch (PDOException $e) {
-			throw Db::isDuplicate($e) ? new ApiException('A list with that name already exists.', 409) : $e;
-		}
-		return (int) $pdo->lastInsertId();
-	}
-
-	public static function renameList(int $id, $name): void {
-		$name = Taxonomy::cleanName($name);
-		try {
-			Db::pdo()->prepare('UPDATE talent_list SET name = ? WHERE id = ?')->execute([$name, $id]);
-		} catch (PDOException $e) {
-			throw Db::isDuplicate($e) ? new ApiException('A list with that name already exists.', 409) : $e;
-		}
-	}
-
-	/** Deletes the list (its members are just un-listed, the actors stay). */
-	public static function deleteList(int $id): void {
-		$pdo = Db::pdo();
-		$pdo->beginTransaction();
-		try {
-			$pdo->prepare('DELETE FROM talent_list_actor WHERE list_id = ?')->execute([$id]);
-			$pdo->prepare('DELETE FROM talent_list WHERE id = ?')->execute([$id]);
-			$pdo->commit();
-		} catch (Throwable $e) {
-			$pdo->rollBack();
-			throw $e;
-		}
-	}
-
-	/** Adds (or removes) several actors to/from a list. */
-	public static function assignToList(int $listId, array $termIds, bool $add): void {
-		$pdo = Db::pdo();
-		$exists = $pdo->prepare('SELECT 1 FROM talent_list WHERE id = ?');
-		$exists->execute([$listId]);
-		if ($exists->fetchColumn() === false) {
-			throw new ApiException('That list no longer exists.', 404);
-		}
-		$ids = array_values(array_unique(array_filter(array_map('intval', $termIds), fn($i) => $i > 0)));
-		$has = $pdo->prepare('SELECT 1 FROM talent_list_actor WHERE list_id = ? AND term_id = ?');
-		$term = $pdo->prepare('SELECT 1 FROM term WHERE id = ?');
-		foreach ($ids as $id) {
-			$has->execute([$listId, $id]);
-			$member = $has->fetchColumn() !== false;
-			if ($add && !$member) {
-				$term->execute([$id]);
-				if ($term->fetchColumn() !== false) {
-					$pdo->prepare('INSERT INTO talent_list_actor (list_id, term_id) VALUES (?, ?)')->execute([$listId, $id]);
-				}
-			} elseif (!$add && $member) {
-				$pdo->prepare('DELETE FROM talent_list_actor WHERE list_id = ? AND term_id = ?')->execute([$listId, $id]);
-			}
-		}
-	}
-
-	/** Term ids on a list (used to filter the library by a list). */
-	public static function listMembers(int $listId): array {
-		$stmt = Db::pdo()->prepare('SELECT term_id FROM talent_list_actor WHERE list_id = ? ORDER BY term_id');
-		$stmt->execute([$listId]);
-		return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
 	}
 }

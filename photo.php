@@ -7,4 +7,7 @@ if ($photo === null) {
 	http_response_code(404);
 	exit('No photo.');
 }
+if (isset($_GET['small'])) { // the little chip on a tag card
+	$photo = Thumbnailer::tiny($photo);
+}
 FileStreamer::send($photo['path'], $photo['mime']);

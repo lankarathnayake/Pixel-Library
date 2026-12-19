@@ -17,17 +17,16 @@ require_once __DIR__ . '/../common/bootstrap.php';
 	<a class="brand" href="./">Pixel Library</a>
 	<span class="crumb">Find duplicates</span>
 	<span class="spacer"></span>
-	<a class="btn" href="playlists/">Playlists</a>
-	<a class="btn" href="tag-manager/">Tag Manager</a>
-	<a class="btn" href="settings/">Settings</a>
-	<a class="btn" href="./">&larr; Library</a>
+	<a class="btn" href="configuration/">Configuration</a>
+	<a class="btn" href="index.php">&larr; Home</a>
 </header>
 
 <div class="dup-page">
 	<p class="hint">
 		<strong>Identical files</strong> have exactly the same content (same size, and the same fingerprint of the start, middle and end).
 		<strong>Same length</strong> are videos with the same running time and resolution but different content - probably the same video in another quality. That list is only a hint.
-		Nothing is deleted until you choose what to keep and press a button.
+		Tick the files you want to get rid of (all but the suggested one start ticked) and press a button; nothing is deleted before that.
+		If you keep several, tags and playlist places go to the suggested one (or the first unticked).
 	</p>
 
 	<div class="dup-toolbar">
@@ -51,5 +50,6 @@ require_once __DIR__ . '/../common/bootstrap.php';
 <div id="toast" class="toast" hidden></div>
 <script src="<?= asset('assets/common.js') ?>"></script>
 <script src="<?= asset('assets/duplicates.js') ?>"></script>
+<script src="<?= asset('assets/icons.js') ?>"></script>
 </body>
 </html>

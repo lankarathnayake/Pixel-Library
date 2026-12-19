@@ -35,6 +35,7 @@ error_reporting(E_ALL & ~E_WARNING); // config.local.php re-define()s DB_NAME; h
 require __DIR__ . '/../config.php';
 error_reporting(E_ALL);
 require __DIR__ . '/../common/autoload.php';
+Recycle::$testsDeleteForGood = true; // the tests' throw-away files are deleted for good, not sent to the user's Recycle Bin
 
 $pass = 0;
 $fail = 0;
@@ -483,19 +484,10 @@ echo "Actors\n";
 	check(count($r['created']) === 3 && count($r['existing']) === 1, 'create: 3 new, the duplicate reported as existing');
 	[$jane, $john, $ann] = $r['created'];
 
-	$p = Actors::save($jane, ['name' => 'Jane D.', 'full_name' => 'Jane Marie Doe', 'dob' => '1995-04-12', 'rating' => 4, 'notes' => 'Likes travel']);
-	$expectAge = (int) (new DateTime('1995-04-12'))->diff(new DateTime('today'))->y;
-	check($p['name'] === 'Jane D.' && $p['full_name'] === 'Jane Marie Doe' && $p['dob'] === '1995-04-12' && $p['rating'] === 4 && $p['age'] === $expectAge, 'save: name, full name, date of birth, rating; age is worked out (' . $p['age'] . ')');
+	$p = Actors::save($jane, ['name' => 'Jane D.', 'notes' => 'Likes travel']);
+	check($p['name'] === 'Jane D.' && $p['notes'] === 'Likes travel', 'save: name and notes');
 	check(throwsApi(fn() => Actors::save($jane, ['name' => 'john roe']), 409), 'renaming to an existing name -> 409');
-	check(throwsApi(fn() => Actors::save($jane, ['dob' => '1995-02-30'])), 'an impossible date is refused');
-	check(throwsApi(fn() => Actors::save($jane, ['dob' => date('Y-m-d', strtotime('+2 days'))])), 'a date of birth in the future is refused');
-	check(throwsApi(fn() => Actors::save($jane, ['dob' => '1850-01-01'])), 'a date before 1900 is refused');
-	check(throwsApi(fn() => Actors::save($jane, ['rating' => 6])), 'a rating above 5 is refused');
-	check(Actors::profile($jane)['name'] === 'Jane D.' && Actors::profile($jane)['rating'] === 4, 'a refused save changes nothing');
-	check(Actors::save($jane, ['rating' => null])['rating'] === null, 'a rating can be cleared');
-	Actors::rate($jane, 5);
-	check(Actors::profile($jane)['rating'] === 5, 'rate(): quick star rating');
-	check(throwsApi(fn() => Actors::rate(999999, 3), 404), 'rating an unknown actor -> 404');
+	check(Actors::profile($jane)['name'] === 'Jane D.', 'a refused save changes nothing');
 
 	// custom fields
 	$nat = Actors::addField('Nationality', false);
@@ -508,18 +500,6 @@ echo "Actors\n";
 	Actors::save($jane, ['fields' => [$bio => '']]);
 	check(Actors::profile($jane)['fields'][1]['value'] === '', 'an emptied field value is removed');
 
-	// talent lists
-	$fav = Actors::addList('Favourites');
-	$top = Actors::addList('Top 10');
-	check(throwsApi(fn() => Actors::addList('favourites'), 409), 'duplicate list name -> 409');
-	Actors::save($jane, ['lists' => [$fav, $top, 999999]]);
-	check(Actors::profile($jane)['lists'] === [$fav, $top], 'list membership saved (unknown list ignored)');
-	Actors::assignToList($fav, [$john, $ann, $jane], true);
-	check(Actors::listMembers($fav) === [$jane, $john, $ann] || count(Actors::listMembers($fav)) === 3, 'assignToList adds several (already-members are fine)');
-	Actors::assignToList($fav, [$ann], false);
-	check(count(Actors::listMembers($fav)) === 2, '...and removes');
-	check(throwsApi(fn() => Actors::assignToList(999999, [$jane], true), 404), 'assigning to an unknown list -> 404');
-
 	// search / sort / filters
 	Db::pdo()->exec("INSERT INTO media (path, path_hash, name, ext, type, size) VALUES ('/x/actor-test.png', '" . sha1('actor-test') . "', 'actor-test.png', 'png', 'image', 1)");
 	$mid = (int) Db::pdo()->lastInsertId();
@@ -527,19 +507,12 @@ echo "Actors\n";
 	$names = fn($f) => array_column(Actors::search($actorsCat, $f)['actors'], 'name');
 	check($names([]) === ['Ann Lee', 'Jane D.', 'john roe'], 'search: default order is name A-Z');
 	check($names(['sort' => 'name_desc']) === ['john roe', 'Jane D.', 'Ann Lee'], 'sort: name Z-A');
-	$byRating = $names(['sort' => 'rating_desc']);
-	check($byRating[0] === 'Jane D.' && end($byRating) !== 'Jane D.', 'sort: highest rated first, unrated last');
 	check($names(['sort' => 'files_desc'])[0] === 'Jane D.', 'sort: most files first');
-	check($names(['sort' => 'age_desc'])[0] === 'Jane D.', 'sort: actors with a date of birth come before those without');
-	check($names(['q' => 'marie']) === ['Jane D.'], 'search finds the full name');
 	check($names(['q' => 'travel']) === ['Jane D.'], 'search finds the notes (a save only touches the fields it includes, so the notes are still there)');
 	check($names(['q' => 'sri']) === ['Jane D.'], 'search finds custom field values');
 	check($names(['q' => 'jane sri']) === ['Jane D.'] && $names(['q' => 'jane zzz']) === [], 'search words are ANDed');
-	check($names(['min_rating' => 5]) === ['Jane D.'], 'filter: minimum rating');
-	check($names(['unrated' => 1]) === ['Ann Lee', 'john roe'], 'filter: not rated');
-	check($names(['list' => $fav]) === ['Jane D.', 'john roe'], 'filter: on a talent list');
 	$row = Actors::search($actorsCat, ['q' => 'jane'])['actors'][0];
-	check($row['files'] === 1 && count($row['lists']) === 2 && $row['age'] === $expectAge, 'a row carries its file count, lists and age');
+	check($row['files'] === 1 && !isset($row['rating']) && !isset($row['lists']), 'a row carries its file count');
 	check(Actors::search($actorsCat, [], 1, 1)['actors'][0]['name'] === 'Jane D.' && Actors::search($actorsCat, [], 0, 2)['has_more'] === true, 'paging (offset / limit)');
 	check(Actors::search($actorsCat + 999, [])['total'] === 0, 'another category has none of them');
 
@@ -571,19 +544,17 @@ echo "Actors\n";
 	check(!is_file(PHOTOS_DIR . '/' . $name3), 'photo: deleting the actor deletes the photo file');
 	@unlink($tmpPng); @unlink($tmpTxt); @unlink($tmpBig);
 	// deleting cleans everything up (and never touches the files)
-	Actors::deleteList($top);
-	check(Actors::profile($jane)['lists'] === [$fav] && Actors::profile($jane) !== null, 'deleting a list un-lists actors but keeps them');
 	$del = Actors::delete([$jane, 999999]);
 	check($del['deleted'] === 1 && $del['files_untagged'] === 1, 'delete: 1 actor deleted, tag removed from 1 file');
-	$leftover = (int) Db::pdo()->query("SELECT (SELECT COUNT(*) FROM actor_profile WHERE term_id = $jane) + (SELECT COUNT(*) FROM actor_field_value WHERE term_id = $jane) + (SELECT COUNT(*) FROM talent_list_actor WHERE term_id = $jane) + (SELECT COUNT(*) FROM media_term WHERE term_id = $jane)")->fetchColumn();
-	check(Actors::profile($jane) === null && $leftover === 0, 'no profile, field value, list or tag rows left behind');
+	$leftover = (int) Db::pdo()->query("SELECT (SELECT COUNT(*) FROM actor_profile WHERE term_id = $jane) + (SELECT COUNT(*) FROM actor_field_value WHERE term_id = $jane) + (SELECT COUNT(*) FROM media_term WHERE term_id = $jane)")->fetchColumn();
+	check(Actors::profile($jane) === null && $leftover === 0, 'no profile, field value or tag rows left behind');
 	check(Db::pdo()->query("SELECT COUNT(*) FROM media WHERE id = $mid")->fetchColumn() == 1, 'the file itself is untouched');
 	Actors::save($john, ['fields' => [$nat => 'X']]);
 	Actors::deleteField($nat);
 	check(Db::pdo()->query("SELECT COUNT(*) FROM actor_field_value WHERE field_id = $nat")->fetchColumn() == 0, 'deleting a field deletes its values');
 	Taxonomy::deleteCategory($actorsCat);
-	$orphans = (int) Db::pdo()->query("SELECT (SELECT COUNT(*) FROM actor_profile) + (SELECT COUNT(*) FROM actor_field_value) + (SELECT COUNT(*) FROM talent_list_actor)")->fetchColumn();
-	check($orphans === 0, 'deleting the whole category removes every profile, field value and list membership');
+	$orphans = (int) Db::pdo()->query("SELECT (SELECT COUNT(*) FROM actor_profile) + (SELECT COUNT(*) FROM actor_field_value)")->fetchColumn();
+	check($orphans === 0, 'deleting the whole category removes every profile and field value');
 	Db::pdo()->exec("DELETE FROM media WHERE id = $mid");
 }
 
@@ -659,6 +630,7 @@ echo "Duplicates\n";
 	file_put_contents("$dd/three/other.mp4", str_repeat('B', 5000)); // same size, different content
 	file_put_contents("$dd/three/single.mp4", str_repeat('C', 4999)); // different size
 	Library::add([], [$dd], true);
+	Db::pdo()->exec('UPDATE media SET content_hash = NULL'); // as files registered before fingerprints were automatic
 	$idOf = fn($n) => (int) Db::pdo()->query('SELECT id FROM media WHERE name = ' . Db::pdo()->quote($n))->fetchColumn();
 	[$a, $copy, $other, $single] = [$idOf('a.mp4'), $idOf('a-copy.mp4'), $idOf('other.mp4'), $idOf('single.mp4')];
 
@@ -934,7 +906,7 @@ echo "Moving terms between categories, merging terms\n";
 	$links = fn(int $t) => array_map('intval', $pdo->query("SELECT media_id FROM media_term WHERE term_id = $t ORDER BY media_id")->fetchAll(PDO::FETCH_COLUMN));
 	$catOf = fn(int $t) => (int) $pdo->query("SELECT category_id FROM term WHERE id = $t")->fetchColumn();
 	$gone = fn(int $t) => (int) $pdo->query("SELECT COUNT(*) FROM term WHERE id = $t")->fetchColumn() === 0;
-	$orphans = fn(int $t) => (int) $pdo->query("SELECT (SELECT COUNT(*) FROM media_term WHERE term_id = $t) + (SELECT COUNT(*) FROM actor_profile WHERE term_id = $t) + (SELECT COUNT(*) FROM actor_field_value WHERE term_id = $t) + (SELECT COUNT(*) FROM talent_list_actor WHERE term_id = $t)")->fetchColumn();
+	$orphans = fn(int $t) => (int) $pdo->query("SELECT (SELECT COUNT(*) FROM media_term WHERE term_id = $t) + (SELECT COUNT(*) FROM actor_profile WHERE term_id = $t) + (SELECT COUNT(*) FROM actor_field_value WHERE term_id = $t)")->fetchColumn();
 	$photoFile = fn(?string $name) => $name !== null && is_file(rtrim(PHOTOS_DIR, '/\\') . '/' . $name);
 	$tmpPng = "$root/mix-photo.png";
 	file_put_contents($tmpPng, $png);
@@ -942,10 +914,10 @@ echo "Moving terms between categories, merging terms\n";
 	// ---- move ----
 	$jane = Taxonomy::ensureTerm($cA, 'Jane');
 	Taxonomy::assign([$m1, $m2], [$jane]);
-	Actors::save($jane, ['rating' => 4, 'notes' => 'jane notes']);
+	Actors::save($jane, ['notes' => 'jane notes']);
 	$r = Taxonomy::moveTerms([$jane], $cB);
 	check($r === ['moved' => 1, 'merged' => 0] && $catOf($jane) === $cB, 'move: the term is now in the other category');
-	check($links($jane) === [$m1, $m2] && Actors::profile($jane)['rating'] === 4 && Actors::profile($jane)['notes'] === 'jane notes', '...with its files and its actor profile');
+	check($links($jane) === [$m1, $m2] && Actors::profile($jane)['notes'] === 'jane notes', '...with its files and its actor profile');
 	check(Taxonomy::moveTerms([$jane], $cB) === ['moved' => 0, 'merged' => 0], 'moving a term to the category it is already in does nothing');
 	check(throwsApi(fn() => Taxonomy::moveTerms([$jane], 999999), 404) && throwsApi(fn() => Taxonomy::moveTerms([999999], $cA), 404), 'an unknown category / term -> 404');
 
@@ -959,7 +931,7 @@ echo "Moving terms between categories, merging terms\n";
 	}
 	check($catOf($jane2) === $cA, '...and nothing was changed');
 	$r = Taxonomy::moveTerms([$jane2], $cB, true);
-	check($r === ['moved' => 0, 'merged' => 1] && $gone($jane2) && $links($jane) === [$m1, $m2, $m3] && Actors::profile($jane)['rating'] === 4, 'with "merge conflicts": it is merged INTO the existing one (files combined, its profile kept)');
+	check($r === ['moved' => 0, 'merged' => 1] && $gone($jane2) && $links($jane) === [$m1, $m2, $m3] && Actors::profile($jane)['notes'] === 'jane notes', 'with "merge conflicts": it is merged INTO the existing one (files combined, its profile kept)');
 
 	$a1 = Taxonomy::ensureTerm($cA, 'a1');
 	$a2 = Taxonomy::ensureTerm($cA, 'a2');
@@ -977,14 +949,12 @@ echo "Moving terms between categories, merging terms\n";
 	// ---- merge ----
 	$f1 = Actors::addField('Mix field 1', false);
 	$f2 = Actors::addField('Mix field 2', false);
-	$L1 = Actors::addList('Mix list 1');
-	$L2 = Actors::addList('Mix list 2');
 	$t1 = Taxonomy::ensureTerm($cA, 'Jane Doe');
 	$t2 = Taxonomy::ensureTerm($cA, 'J. Doe');
 	Taxonomy::assign([$m1, $m2], [$t1]);
 	Taxonomy::assign([$m2, $m3], [$t2]);
-	Actors::save($t1, ['full_name' => 'Jane Doe', 'rating' => 5, 'notes' => 'n1', 'fields' => [$f1 => 'x'], 'lists' => [$L1]]);
-	Actors::save($t2, ['dob' => '1990-01-01', 'rating' => 2, 'notes' => 'n2', 'fields' => [$f1 => 'z', $f2 => 'y'], 'lists' => [$L1, $L2]]);
+	Actors::save($t1, ['notes' => 'n1', 'fields' => [$f1 => 'x']]);
+	Actors::save($t2, ['notes' => 'n2', 'fields' => [$f1 => 'z', $f2 => 'y']]);
 	$p1 = Actors::setPhoto($t1, $tmpPng);
 	$p2 = Actors::setPhoto($t2, $tmpPng);
 	check($photoFile($p1) && $photoFile($p2) && $p1 !== $p2, 'setup: two actors with their own photos');
@@ -993,21 +963,20 @@ echo "Moving terms between categories, merging terms\n";
 	check($r === ['merged' => 1, 'files_gained' => 1] && $gone($t2), 'merge: the second term is gone, one file (mix-3) gained the label');
 	check($links($t1) === [$m1, $m2, $m3], '...the survivor has the files of both (a file that had both is counted once)');
 	$p = Actors::profile($t1);
-	check($p['name'] === 'Jane Doe' && $p['full_name'] === 'Jane Doe' && $p['rating'] === 5 && $p['dob'] === '1990-01-01', '...profile: the survivor\'s values win, blanks are filled from the other (date of birth)');
+	check($p['name'] === 'Jane Doe', '...the survivor keeps its name');
 	check($p['notes'] === "n1\n\nn2", '...notes that differ are kept together');
 	check($p['photo'] === $p1 && $photoFile($p1) && !$photoFile($p2), '...the survivor keeps its photo, the other photo file is deleted');
 	$vals = array_column($p['fields'], 'value', 'name');
 	check($vals['Mix field 1'] === 'x' && $vals['Mix field 2'] === 'y', '...custom fields: own value kept, the missing one taken over');
-	check($p['lists'] === [$L1, $L2], '...talent lists: on every list either was on');
 	check($orphans($t2) === 0, '...nothing of the removed term is left behind in any table');
 
 	// the survivor has no profile yet: the other one's becomes its own (photo included)
 	$u1 = Taxonomy::ensureTerm($cA, 'plain');
 	$u2 = Taxonomy::ensureTerm($cA, 'with profile');
-	Actors::save($u2, ['full_name' => 'Has Profile', 'rating' => 3]);
+	Actors::save($u2, ['notes' => 'Has Profile']);
 	$pu = Actors::setPhoto($u2, $tmpPng);
 	Taxonomy::mergeTerms($u1, [$u2]);
-	check(Actors::profile($u1) !== null && Actors::profile($u1)['full_name'] === 'Has Profile' && Actors::profile($u1)['photo'] === $pu && $photoFile($pu), 'merging into a term without a profile: it inherits the profile and the photo');
+	check(Actors::profile($u1) !== null && Actors::profile($u1)['notes'] === 'Has Profile' && Actors::profile($u1)['photo'] === $pu && $photoFile($pu), 'merging into a term without a profile: it inherits the profile and the photo');
 
 	// three at once
 	$x1 = Taxonomy::ensureTerm($cA, 'x1');
@@ -1077,8 +1046,524 @@ echo "Bound terms\n";
 	check((Taxonomy::bindings()[$park] ?? []) === [$outdoor] && !isset(Taxonomy::bindings()[$beach]), 'merging keeps the bindings on the surviving term');
 	Taxonomy::deleteTerm($outdoor);
 	check(!isset(Taxonomy::bindings()[$park]), 'deleting a term removes its bindings');
+
+	// profile tags: shown on the card, never added to files
+	Taxonomy::assign([$m1], [$solo]);
+	Taxonomy::setProfileTags($solo, [$daylight, $solo, 999999, $park]);
+	check(Taxonomy::profileTags()[$solo] === $set($daylight, $park), 'profile tags: not itself, not one that does not exist');
+	check($on($m1) === $set($solo, $daylight), 'profile tags: files get only what is bound ($daylight is bound, $park is only a profile tag)');
+	$files = $on($m1);
+	Taxonomy::setProfileTags($solo, [$daylight]);
+	check($on($m1) === $files && !in_array($park, $on($m1), true), 'profile tags: setting them again adds nothing to files');
+	$cards = array_merge(...array_column(Taxonomy::tree(), 'terms'));
+	$card = array_values(array_filter($cards, fn($t) => $t['id'] === $solo))[0];
+	check($card['profile'] === [$daylight] && $card['bound'] === (Taxonomy::bindings()[$solo] ?? []), 'profile tags: listed on the tag in the tree, separate from bound tags');
+	Taxonomy::setProfileTags($park, [$solo]);
+	Taxonomy::mergeTerms($solo, [$park]);
+	check(!isset(Taxonomy::profileTags()[$park]) && Taxonomy::profileTags()[$solo] === [$daylight], 'profile tags: merging drops the loop onto itself and keeps the rest');
+	Taxonomy::setProfileTags($daylight, [$solo]);
+	Taxonomy::deleteTerm($solo);
+	check(Taxonomy::profileTags() === [], 'profile tags: deleting a tag removes the links to and from it');
+	Taxonomy::setProfileTags($daylight, [$park]);
 	Taxonomy::deleteCategory($cat);
+	check(Taxonomy::profileTags() === [], 'profile tags: deleting a category removes them');
 	check(Taxonomy::bindings() === [], 'deleting a category removes its bindings');
+
+	// the universal sort order of the little pictures on cards
+	$cat2 = Taxonomy::addCategory('Sort order test');
+	[$s1, $s2, $s3] = array_map(fn($n) => Taxonomy::ensureTerm($cat2, $n), ['sort one', 'sort two', 'sort three']);
+	$sortOf = function (int $id) {
+		$row = array_values(array_filter(array_merge(...array_column(Taxonomy::tree(), 'terms')), fn($t) => $t['id'] === $id))[0];
+		return $row['sort'];
+	};
+	check($sortOf($s1) === null, 'sort order: empty by default');
+	Taxonomy::setSortOrder($s1, '3');
+	Taxonomy::setSortOrder($s2, 7);
+	check($sortOf($s1) === 3 && $sortOf($s2) === 7 && $sortOf($s3) === null, 'sort order: saved per tag, as a number');
+	Taxonomy::setSortOrder($s1, '');
+	check($sortOf($s1) === null, 'sort order: an empty value clears it');
+	Taxonomy::setSortOrder($s1, -2);
+	check($sortOf($s1) === -2, 'sort order: negative numbers are fine');
+	foreach (['abc', '1.5', '99999999'] as $bad) {
+		try {
+			Taxonomy::setSortOrder($s1, $bad);
+			check(false, "sort order: '$bad' is refused");
+		} catch (ApiException $e) {
+			check($sortOf($s1) === -2, "sort order: '$bad' is refused and nothing changes");
+		}
+	}
+	try {
+		Taxonomy::setSortOrder(999999, 1);
+		check(false, 'sort order: a tag that does not exist is refused');
+	} catch (ApiException $e) {
+		check($e->getCode() === 404, 'sort order: a tag that does not exist is refused');
+	}
+	Taxonomy::mergeTerms($s3, [$s2]);
+	check($sortOf($s3) === 7, 'sort order: merging gives a tag without a number the merged one\'s');
+	Taxonomy::setSortOrder($s1, 1);
+	Taxonomy::mergeTerms($s1, [$s3]);
+	check($sortOf($s1) === 1, 'sort order: merging keeps the survivor\'s own number');
+	Taxonomy::deleteCategory($cat2);
+
+	// match all of a category's ticked tags
+	$acat = Taxonomy::addCategory('Match test');
+	[$ta, $tb] = [Taxonomy::ensureTerm($acat, 'ta'), Taxonomy::ensureTerm($acat, 'tb')];
+	$mka = function (string $n) {
+		Db::pdo()->prepare("INSERT INTO media (path, path_hash, name, ext, type, size) VALUES (?, ?, ?, 'mp4', 'video', 1)")->execute(["/x/$n", sha1($n), $n]);
+		return (int) Db::pdo()->lastInsertId();
+	};
+	[$fa, $fb, $fab] = [$mka('ma.mp4'), $mka('mb.mp4'), $mka('mab.mp4')];
+	foreach ([[$fa, $ta], [$fb, $tb], [$fab, $ta], [$fab, $tb]] as $pair) {
+		Db::pdo()->prepare('INSERT INTO media_term (media_id, term_id) VALUES (?, ?)')->execute($pair);
+	}
+	$ids = fn(array $f) => array_column(Library::search($f)['items'], 'id');
+	check(count($ids(['terms' => [$ta, $tb]])) === 3, 'match: any of the ticked tags by default');
+	check($ids(['terms' => [$ta, $tb], 'all_cats' => [$acat]]) === [$fab], 'match: all of them when the category is set to all');
+	check(count($ids(['terms' => [$ta], 'all_cats' => [$acat]])) === 2, 'match: a single tag is the same either way');
+	Taxonomy::deleteCategory($acat);
+	Db::pdo()->exec("DELETE FROM media WHERE id IN ($fa, $fb, $fab)");
+
+	// keywords on files
+	$mkk = function (string $n) {
+		Db::pdo()->prepare("INSERT INTO media (path, path_hash, name, ext, type, size) VALUES (?, ?, ?, 'mp4', 'video', 1)")->execute(["/x/$n", sha1($n), $n]);
+		return (int) Db::pdo()->lastInsertId();
+	};
+	[$k1, $k2] = [$mkk('kw-one.mp4'), $mkk('kw-two.mp4')];
+	Keywords::add($k1, ['Sunset, drone shot', ' beach ']);
+	Keywords::add($k2, ['sunset']);
+	check(array_column(Keywords::forMedia($k1), 'name') === ['beach', 'drone shot', 'Sunset'], 'keywords: a comma list is stored as separate words: ' . json_encode(array_column(Keywords::forMedia($k1), 'name')));
+	check(Keywords::suggest('sun') === [['name' => 'Sunset', 'count' => 2]], 'keywords: one keyword whatever its case, with a count');
+	$found = fn(string $q) => array_column(Library::search(['q' => $q])['items'], 'id');
+	check($found('drone') === [$k1] && count($found('sunset')) === 2 && $found('sunset two') === [$k2], 'keywords: the search box finds them, also mixed with the name');
+	Keywords::copy([$k1], $k2);
+	check(count(Keywords::forMedia($k2)) === 3, 'keywords: merged with a duplicate');
+	foreach (Keywords::forMedia($k1) as $k) {
+		Keywords::remove($k1, $k['id']);
+		Keywords::remove($k2, $k['id']);
+	}
+	check(Keywords::forMedia($k2) === [] && (int) Db::pdo()->query('SELECT COUNT(*) FROM keyword')->fetchColumn() === 0, 'keywords: unused ones are deleted');
+	Db::pdo()->exec("DELETE FROM media WHERE id IN ($k1, $k2)");
+
+	// videos of a tag / category, for playlists
+	$vcat = Taxonomy::addCategory('Playlist test');
+	[$v1, $v2] = array_map(fn($n) => Taxonomy::ensureTerm($vcat, $n), ['one', 'two']);
+	$mk = function (string $n, string $type) {
+		Db::pdo()->prepare('INSERT INTO media (path, path_hash, name, ext, type, size) VALUES (?, ?, ?, ?, ?, 1)')->execute(["/x/$n", sha1($n), $n, 'x', $type]);
+		return (int) Db::pdo()->lastInsertId();
+	};
+	[$mb, $ma, $mi] = [$mk('pl-b.mp4', 'video'), $mk('pl-a.mp4', 'video'), $mk('pl-c.png', 'image')];
+	foreach ([[$mb, $v1], [$ma, $v1], [$ma, $v2], [$mi, $v2]] as $pair) {
+		Db::pdo()->prepare('INSERT INTO media_term (media_id, term_id) VALUES (?, ?)')->execute($pair);
+	}
+	check(Playlists::videosOf('term', $v1) === [$ma, $mb], 'playlist from a tag: its videos, by name');
+	check(Playlists::videosOf('term', $v2) === [$ma], 'playlist from a tag: pictures are left out');
+	check(Playlists::videosOf('category', $vcat) === [$ma, $mb], 'playlist from a category: every video once');
+	Taxonomy::deleteCategory($vcat);
+	Db::pdo()->exec("DELETE FROM media WHERE id IN ($mb, $ma, $mi)");
+
+	// filters assigned to categories
+	$fcat = Taxonomy::addCategory('Filter test');
+	check(Taxonomy::filterCategories() === array_fill_keys(Taxonomy::FILTERS, []), 'filters: unassigned by default');
+	Taxonomy::setFilterCategories('rating', [$fcat, $fcat, 999999]);
+	check(Taxonomy::filterCategories()['rating'] === [$fcat], 'filters: assigned once, unknown categories ignored');
+	try {
+		Taxonomy::setFilterCategories('nope', [$fcat]);
+		check(false, 'filters: an unknown filter is refused');
+	} catch (ApiException $e) {
+		check(true, 'filters: an unknown filter is refused');
+	}
+	Taxonomy::deleteCategory($fcat);
+	check(Taxonomy::filterCategories()['rating'] === [], 'filters: deleting a category removes its assignment');
+
+	// fingerprints and moving the library
+	$base = sys_get_temp_dir() . '/pl-move-' . getmypid() . '-' . uniqid();
+	foreach (['old/sub', 'new/sub', 'new/else', 'old2'] as $d) {
+		mkdir("$base/$d", 0777, true);
+	}
+	$base = realpath($base);
+	$S = DIRECTORY_SEPARATOR;
+	$put = fn(string $rel, string $data) => file_put_contents("$base/$rel", $data);
+	$gif = fn(string $n) => base64_decode('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==') . $n;
+	foreach (['old/a.gif' => 'a', 'old/sub/b.gif' => 'bb', 'old/c.gif' => 'ccc', 'old/d.gif' => 'dddd', 'old/e.gif' => 'eeeee', 'old2/z.gif' => 'z'] as $f => $n) {
+		$put($f, $gif($n));
+	}
+	$r = Library::add([], ["$base{$S}old", "$base{$S}old2"], true);
+	Folders::register("$base{$S}old", true);
+	$rec = function (string $name) {
+		$st = Db::pdo()->prepare('SELECT * FROM media WHERE name = ? AND path LIKE ?');
+		$st->execute([$name, '%pl-move-%']);
+		return $st->fetch();
+	};
+	check($r['added'] === 6 && $rec('a.gif')['content_hash'] !== null && $rec('b.gif')['content_hash'] === Duplicates::hashFile($rec('b.gif')['path'], (int) $rec('b.gif')['size']), 'fingerprint: every new file gets one');
+	$ids = ['a' => (int) $rec('a.gif')['id'], 'c' => (int) $rec('c.gif')['id'], 'd' => (int) $rec('d.gif')['id']];
+	Db::pdo()->prepare('UPDATE media SET content_hash = NULL WHERE id = ?')->execute([$ids['a']]);
+	$before = Relocate::status();
+	$s = Relocate::sign($ids['a'] - 1, 25);
+	check($s['finished'] && $rec('a.gif')['content_hash'] !== null && $s['signed'] > $before['signed'], 'fingerprint: the button signs the older files');
+
+	$put('new/a.gif', $gif('a'));
+	$put('new/sub/b.gif', $gif('bb'));
+	$put('new/else/renamed.gif', $gif('ccc'));
+	$put('new/else/copy1.gif', $gif('dddd'));
+	$put('new/else/copy2.gif', $gif('dddd'));
+	foreach (['a', 'c', 'd', 'e'] as $n) {
+		unlink("$base/old/$n.gif");
+	}
+	unlink("$base/old/sub/b.gif");
+	$p = Relocate::preview("$base{$S}old{$S}", "$base{$S}new");
+	check($p['files'] === 5 && $p['by_path'] === 2 && $p['by_fingerprint'] === 1 && count($p['choices']) === 1 && $p['missing'] === 1 && $p['clashes'] === 0, 'move preview: ' . json_encode([$p['files'], $p['by_path'], $p['by_fingerprint'], count($p['choices']), $p['missing']]));
+	check($rec('a.gif')['path'] === "$base{$S}old{$S}a.gif", 'move preview changes nothing');
+	$m = Relocate::apply("$base{$S}old", "$base{$S}new", [$ids['d'] => "$base{$S}new{$S}else{$S}copy2.gif"]);
+	check($m['moved'] === 5 && is_file($m['backup']), 'move: applied, with a database copy first');
+	$path = fn(int $id) => Db::pdo()->query("SELECT path, is_missing, name FROM media WHERE id = $id")->fetch();
+	check($path($ids['a'])['path'] === "$base{$S}new{$S}a.gif" && (int) $path($ids['a'])['is_missing'] === 0, 'move: same structure');
+	check($path($ids['c'])['name'] === 'renamed.gif' && (int) $path($ids['c'])['is_missing'] === 0, 'move: a renamed file is found by fingerprint');
+	check($path($ids['d'])['name'] === 'copy2.gif', 'move: the chosen copy is used');
+	check((int) $rec('e.gif')['is_missing'] === 1 && $rec('e.gif')['path'] === "$base{$S}new{$S}e.gif", 'move: a file not found gets the new path and is flagged missing');
+	check($rec('z.gif')['path'] === "$base{$S}old2{$S}z.gif", 'move: a folder that only starts with the same letters is left alone');
+	check(Db::pdo()->query("SELECT COUNT(*) FROM library_folder WHERE path = " . Db::pdo()->quote("$base{$S}new"))->fetchColumn() == 1, 'move: the saved folder moves too');
+	try {
+		Relocate::preview("$base{$S}new", "$base{$S}nowhere");
+		check(false, 'move: a new folder that does not exist is refused');
+	} catch (ApiException $e) {
+		check(true, 'move: a new folder that does not exist is refused');
+	}
+	@unlink($m['backup']);
+	Db::pdo()->exec("DELETE FROM media WHERE path LIKE '%pl-move-%'");
+	Db::pdo()->exec("DELETE FROM library_folder WHERE path LIKE '%pl-move-%'");
+
+	// last file added to a tag
+	$lcat = Taxonomy::addCategory('Last file test');
+	$lt = Taxonomy::ensureTerm($lcat, 'recent');
+	$lrow = fn() => array_values(array_filter(array_merge(...array_column(Taxonomy::tree(), 'terms')), fn($t) => $t['id'] === $lt))[0];
+	check($lrow()['last'] === null, 'last file: a tag nothing was ever added to has no date');
+	Db::pdo()->exec("INSERT INTO media (path, path_hash, name, ext, type, size) VALUES ('/x/last-test.png', '" . sha1('last-test') . "', 'last-test.png', 'png', 'image', 1)");
+	$lmedia = (int) Db::pdo()->lastInsertId();
+	Db::pdo()->prepare('INSERT INTO media_term (media_id, term_id) VALUES (?, ?)')->execute([$lmedia, $lt]);
+	check(substr((string) $lrow()['last'], 0, 10) === date('Y-m-d'), 'last file: tagging a file sets today: ' . json_encode($lrow()['last']));
+	Db::pdo()->prepare('UPDATE term SET last_file_at = ? WHERE id = ?')->execute(['2020-01-01 00:00:00', $lt]);
+	Db::pdo()->prepare('DELETE FROM media_term WHERE media_id = ? AND term_id = ?')->execute([$lmedia, $lt]);
+	check($lrow()['last'] === '2020-01-01 00:00:00', 'last file: untagging a file keeps the date');
+	Db::pdo()->prepare('INSERT INTO media_term (media_id, term_id) VALUES (?, ?)')->execute([$lmedia, $lt]);
+	check(substr((string) $lrow()['last'], 0, 10) === date('Y-m-d'), 'last file: tagging again moves it forward');
+	Taxonomy::deleteCategory($lcat);
+	Db::pdo()->prepare('DELETE FROM media WHERE id = ?')->execute([$lmedia]);
+
+	// ratings: 1 to 3 stars, and the final rating shown on cards
+	$cat3 = Taxonomy::addCategory('Rating test');
+	[$human, $hands, $feet, $eyes, $solo2] = array_map(fn($n) => Taxonomy::ensureTerm($cat3, $n), ['human', 'hands', 'feet', 'eyes', 'solo']);
+	$row = function (int $id) {
+		return array_values(array_filter(array_merge(...array_column(Taxonomy::tree(), 'terms')), fn($t) => $t['id'] === $id))[0];
+	};
+	check($row($human)['rating'] === null && $row($human)['final'] === null, 'rating: not rated by default');
+	Taxonomy::setRating($human, 3);
+	check($row($human)['rating'] == 3 && $row($human)['final'] === 3.0, 'rating: a tag without profile tags shows its own rating');
+	Taxonomy::setRating($human, 2);
+	Taxonomy::setRating($hands, '2');
+	Taxonomy::setRating($feet, 1);
+	Taxonomy::setRating($eyes, 2);
+	Taxonomy::setProfileTags($human, [$hands, $feet, $eyes]);
+	check($row($human)['rating'] == 2 && $row($human)['final'] == 2.0, 'rating: own 2 + 3 profile tags (10 make a star) = 2: ' . json_encode($row($human)['final']));
+	check(Taxonomy::profileMax() === 10, 'rating: the system maximum defaults to 10');
+	Taxonomy::setProfileMax(6);
+	check($row($human)['final'] === 2.5, 'rating: 3 of 6 = half a star: ' . json_encode($row($human)['final']));
+	Taxonomy::setProfileMax(3);
+	check($row($human)['final'] === 3.0, 'rating: 3 of 3 = a star, own 2 + 1');
+	Taxonomy::setRating($human, null);
+	check($row($human)['final'] === 1.0, 'rating: no own rating, 3 of 3 = 1 star');
+	Taxonomy::setProfileTags($human, [$hands, $feet]);
+	check($row($human)['final'] === 0.5, 'rating: no own rating, 2 of 3 = half a star');
+	Taxonomy::setProfileTags($human, [$hands]);
+	check($row($human)['final'] === null, 'rating: 1 of 3 and no own rating = nothing yet');
+	Taxonomy::setRating($human, 3);
+	Taxonomy::setProfileTags($human, [$hands, $feet, $eyes]);
+	check($row($human)['final'] === 3.0, 'rating: held to 3 stars');
+	Taxonomy::setRating($human, 2);
+	Taxonomy::setProfileMax(1);
+	Taxonomy::setProfileTags($solo2, [$feet]);
+	check($row($solo2)['rating'] === null && $row($solo2)['final'] === 1.0, 'rating: maximum 1, one profile tag = 1 star');
+	Taxonomy::setProfileMax(10);
+	Taxonomy::setProfileTags($solo2, [$feet]);
+	check($row($solo2)['final'] === null, 'rating: 1 of 10 and no own rating = not rated');
+	Taxonomy::setRating($eyes, '1.5');
+	check($row($eyes)['rating'] == 1.5, 'rating: half stars are allowed (1.5)');
+	Taxonomy::setRating($eyes, 0.5);
+	check($row($eyes)['rating'] == 0.5 && $row($eyes)['final'] === 0.5, 'rating: 0.5 is the smallest');
+	Taxonomy::setRating($eyes, 2);
+	check($row($eyes)['rating'] == 2.0, 'rating: whole stars still work');
+	foreach (['0', '-1', 'x', '1001', '', 2.5] as $bad) {
+		try {
+			Taxonomy::setProfileMax($bad);
+			check(false, "rating: maximum '$bad' is refused");
+		} catch (ApiException $e) {
+			check(Taxonomy::profileMax() === 10, "rating: maximum '$bad' is refused and nothing changes");
+		}
+	}
+	Taxonomy::setProfileTags($solo2, []);
+	check($row($solo2)['final'] === null, 'rating: nothing at all to show = not rated');
+	Taxonomy::setRating($human, '');
+	Taxonomy::setRating($hands, 0);
+	check($row($human)['rating'] === null && $row($human)['final'] === null && $row($hands)['rating'] === null, 'rating: empty or 0 clears it');
+	foreach ([4, -1, 'abc', '1.3', 3.5] as $bad) {
+		try {
+			Taxonomy::setRating($eyes, $bad);
+			check(false, "rating: '$bad' is refused");
+		} catch (ApiException $e) {
+			check($row($eyes)['rating'] == 2, "rating: '$bad' is refused and nothing changes");
+		}
+	}
+	Taxonomy::setRating($solo2, 1);
+	Taxonomy::mergeTerms($eyes, [$solo2]);
+	check($row($eyes)['rating'] == 2, 'rating: merging keeps the survivor\'s own rating');
+	Taxonomy::setRating($feet, 3);
+	Taxonomy::setRating($hands, 3);
+	Taxonomy::mergeTerms($feet, [$hands]);
+	check($row($feet)['rating'] == 3, 'rating: merging two rated tags keeps the survivor\'s rating');
+	Taxonomy::setRating($human, null);
+	Taxonomy::setRating($feet, null);
+	Taxonomy::setRating($eyes, null);
+	$unrated = Taxonomy::ensureTerm($cat3, 'plain');
+	Taxonomy::setRating($unrated, null);
+	Taxonomy::mergeTerms($unrated, [$human]);
+	Taxonomy::setRating($human2 = Taxonomy::ensureTerm($cat3, 'human2'), 2);
+	Taxonomy::mergeTerms($unrated, [$human2]);
+	check($row($unrated)['rating'] == 2, 'rating: merging gives an unrated survivor the merged tag\'s rating');
+	Taxonomy::deleteCategory($cat3);
+}
+
+// ---- category pictures ----
+echo "Category pictures\n";
+{
+	$cat = Taxonomy::addCategory('Picture test');
+	file_put_contents("$root/pic.png", $png);
+	$a = Taxonomy::setCategoryPhoto($cat, "$root/pic.png");
+	check(Actors::imageFile($a) !== null && Taxonomy::categoryPhoto($cat) === $a, 'a picture is stored for the category');
+	$b = Taxonomy::setCategoryPhoto($cat, "$root/pic.png");
+	check(Actors::imageFile($a) === null && Actors::imageFile($b) !== null, 'a new picture replaces (and deletes) the old one');
+	file_put_contents("$root/not.png", 'hello');
+	check(throwsApi(fn() => Taxonomy::setCategoryPhoto($cat, "$root/not.png")) && Taxonomy::categoryPhoto($cat) === $b, 'a file that is not an image is refused');
+	check(throwsApi(fn() => Taxonomy::setCategoryPhoto(999999, "$root/pic.png"), 404), 'an unknown category -> 404');
+	$p = Taxonomy::setCategoryPhoto($cat, "$root/pic.png", 'placeholder');
+	$tree = array_column(Taxonomy::tree(), null, 'id')[$cat];
+	check($tree['placeholder'] === $p && $tree['photo'] === $b && Actors::imageFile($p) !== null, 'a category has a tag placeholder apart from its card picture');
+	check(throwsApi(fn() => Taxonomy::setCategoryPhoto($cat, "$root/pic.png", 'name'), 404) && throwsApi(fn() => Taxonomy::setCategoryPhoto(Taxonomy::ALL_CARD, "$root/pic.png", 'placeholder'), 404), 'no other column can be written, and ALL has no placeholder');
+	Taxonomy::deleteCategory($cat);
+	check(Actors::imageFile($b) === null && Actors::imageFile($p) === null, 'deleting the category deletes both pictures');
+	$c = Taxonomy::setCategoryPhoto(Taxonomy::ALL_CARD, "$root/pic.png");
+	check(Taxonomy::categoryPhoto(Taxonomy::ALL_CARD) === $c && Actors::imageFile($c) !== null, 'the ALL card can have a picture');
+	Taxonomy::setCategoryPhoto(Taxonomy::ALL_CARD, null);
+	check(Taxonomy::categoryPhoto(Taxonomy::ALL_CARD) === null && Actors::imageFile($c) === null, 'and it can be removed again');
+}
+
+echo "Auto tag\n";
+{
+	$dir = "$root/auto";
+	@mkdir($dir, 0777, true);
+	$paths = [];
+	foreach (['Jane_Doe - sunset.mp4', 'JaneDoe.mp4', 'Jane at home.mp4', 'the category.mp4', 'nothing.mp4'] as $n) {
+		file_put_contents("$dir/$n", $n);
+		$paths[] = "$dir/$n";
+	}
+	Library::add($paths, [], false);
+	$id = function (string $n): int {
+		$s = Db::pdo()->prepare('SELECT id FROM media WHERE name = ?');
+		$s->execute([$n]);
+		return (int) $s->fetchColumn();
+	};
+	$cat = Taxonomy::addCategory('AutoCat');
+	$jane = Taxonomy::ensureTerm($cat, 'Jane Doe');
+	$short = Taxonomy::ensureTerm($cat, 'cat');
+	$sun = Taxonomy::ensureTerm($cat, 'SUNSET');
+	$bound = Taxonomy::ensureTerm($cat, 'evening');
+	Taxonomy::setBindings($sun, [$bound]);
+	$full = $id('Jane_Doe - sunset.mp4');
+	$has = fn(int $m) => array_column(Taxonomy::forMedia([$m])[$m] ?? [], 'id');
+	$r = AutoTag::run($cat);
+	$got = $has($full);
+	check(!array_diff([$jane, $sun, $bound], $got) && count($got) === 3, 'full matches are added (separators and capitals ignored), bound tags too');
+	check($has($id('JaneDoe.mp4')) === [] && $has($id('Jane at home.mp4')) === [] && $has($id('the category.mp4')) === [], 'partial matches are not added by themselves');
+	$p = [];
+	foreach ($r['partial'] as $t) {
+		$p[$t['id']] = array_column($t['files'], 'id');
+	}
+	check(in_array($id('JaneDoe.mp4'), $p[$jane], true) && in_array($id('Jane at home.mp4'), $p[$jane], true) && !in_array($full, $p[$jane], true), 'partial: joined words and a single word of the tag are listed');
+	check(in_array($id('the category.mp4'), $p[$short], true), 'partial: a tag inside a longer word is listed');
+	check($r['done'] === [['id' => $full, 'name' => 'Jane_Doe - sunset.mp4', 'type' => 'video', 'tags' => ['evening', 'Jane Doe', 'SUNSET']]], 'done list: the file with the tags just added: ' . json_encode($r['done']));
+	$again = AutoTag::run($cat);
+	check($again['added'] === [], 'running it again adds nothing');
+	$new = AutoTag::apply([[$id('JaneDoe.mp4'), $jane], [$full, $jane]]);
+	check($new === [[$id('JaneDoe.mp4'), $jane]], 'apply reports only the links that are new');
+	check(AutoTag::undo(array_merge($r['added'], $new)) === 4 && $has($full) === [] && $has($id('JaneDoe.mp4')) === [], 'undo takes back exactly what was added');
+	$some = [$id('JaneDoe.mp4'), $full];
+	$r = AutoTag::run($cat, $some);
+	check(array_values(array_unique(array_column($r['added'], 0))) === [$full], 'a chosen set of files: full matches only there');
+	$seen = array_merge([], ...array_map(fn($t) => array_column($t['files'], 'id'), $r['partial']));
+	check($seen !== [] && !array_diff($seen, $some), '...and partial matches only from that set');
+	check(AutoTag::run($cat, [])['added'] === [], 'an empty set means no files, not the whole library');
+	$all = Library::search(['q' => 'jane'], 1, 200);
+	$matched = Library::matchingIds(['q' => 'jane']);
+	check(count($matched) === $all['total'] && $all['total'] === 3, 'matchingIds: the same files the filtered list shows');
+	check(throwsApi(fn() => AutoTag::run(Taxonomy::addCategory('EmptyCat'))), 'a category without tags is refused');
+}
+
+echo "Custom fields per category\n";
+{
+	$c1 = Taxonomy::addCategory('Fields one');
+	$c2 = Taxonomy::addCategory('Fields two');
+	$t1 = Taxonomy::ensureTerm($c1, 'first');
+	$t2 = Taxonomy::ensureTerm($c2, 'second');
+	$names = fn(int $t) => array_column(Actors::profile($t)['fields'], 'name');
+	$base = $names($t1);
+	$f1 = Actors::addField('Studio', false, $c1);
+	$f2 = Actors::addField('Studio', false, $c2);
+	$only = Actors::addField('Height', false, $c1);
+	check($names($t1) === [...$base, 'Studio', 'Height'] && $names($t2) === [...$base, 'Studio'], 'a field shows only on the tags of its category; two categories may share a name');
+	check(throwsApi(fn() => Actors::addField('studio', false, $c1), 409) && throwsApi(fn() => Actors::addField('Studio', false), 409), 'the same name twice in one category, or as an all-category field, is refused');
+	Actors::save($t2, ['fields' => [$only => 'tall', $f2 => 'north']]);
+	$vals = array_column(Actors::profile($t2)['fields'], 'value', 'id');
+	check($vals[$f2] === 'north' && Db::pdo()->query("SELECT COUNT(*) FROM actor_field_value WHERE field_id = $only")->fetchColumn() == 0, 'a value for another category\'s field is ignored');
+	Actors::save($t1, ['fields' => [$only => 'zzheight']]);
+	check(Actors::search($c1, ['q' => 'zzheight'])['total'] === 1, 'search finds a field value');
+	Taxonomy::moveTerms([$t1], $c2);
+	check(!in_array('Height', $names($t1), true) && Actors::search($c2, ['q' => 'zzheight'])['total'] === 0, 'a moved tag hides the old category\'s fields, also from search');
+	Taxonomy::moveTerms([$t1], $c1);
+	check(array_column(Actors::profile($t1)['fields'], 'value', 'id')[$only] === 'zzheight', '...and they are back when it returns');
+	$global = Actors::addField('Everywhere', false);
+	Actors::assignField($global, $c2);
+	check(in_array('Everywhere', $names($t2), true) && !in_array('Everywhere', $names($t1), true), 'an all-category field can be limited to one');
+	Taxonomy::deleteCategory($c1);
+	check(!array_intersect([$f1, $only], array_column(Actors::fields(), 'id')) && Db::pdo()->query("SELECT COUNT(*) FROM actor_field_value WHERE field_id = $only")->fetchColumn() == 0, 'deleting a category deletes its fields and their values');
+}
+
+// ---- small copies of tag pictures (the chips on tag cards) ----
+if (Thumbnailer::available()) {
+	$big = imagecreatetruecolor(600, 800);
+	imagefill($big, 0, 0, imagecolorallocate($big, 200, 60, 60));
+	$name = 'abcdef012345.png';
+	@mkdir(PHOTOS_DIR, 0777, true);
+	imagepng($big, PHOTOS_DIR . '/' . $name);
+	$orig = Actors::imageFile($name);
+	$tiny = Thumbnailer::tiny($orig);
+	$dim = @getimagesize($tiny['path']);
+	check($tiny['mime'] === 'image/jpeg' && $dim && min($dim[0], $dim[1]) === 128 && filesize($tiny['path']) < filesize($orig['path']), 'tiny: a 600x800 picture becomes a ' . ($dim ? $dim[0] . 'x' . $dim[1] : '?') . ' copy, much smaller');
+	check(getimagesize($orig['path'])[0] === 600, 'tiny: the original keeps its size');
+	check(Thumbnailer::tiny($orig)['path'] === $tiny['path'], 'tiny: made once, then reused');
+	Actors::deletePhotoFile($name);
+	check(!is_file($tiny['path']) && !is_file(PHOTOS_DIR . '/' . $name), 'tiny: deleting the picture deletes its small copy');
+	$small = imagecreatetruecolor(40, 40);
+	imagepng($small, PHOTOS_DIR . '/abcdef012346.png');
+	check(getimagesize(Thumbnailer::tiny(Actors::imageFile('abcdef012346.png'))['path'])[0] === 40, 'tiny: a picture already small is not enlarged');
+	Actors::deletePhotoFile('abcdef012346.png');
+}
+
+// ---- corner tags (Tag card info II) and the display names ----
+{
+	$cat = Taxonomy::addCategory('Corner test');
+	$a = Taxonomy::ensureTerm($cat, 'ca');
+	$b = Taxonomy::ensureTerm($cat, 'cb');
+	$c = Taxonomy::ensureTerm($cat, 'cc');
+	Taxonomy::setCornerTags($a, [$b, $a, 999999, $c]);
+	check(Taxonomy::cornerTags()[$a] === [$b, $c], 'corner tags: not itself, not one that does not exist');
+	$cards = array_merge(...array_column(Taxonomy::tree(), 'terms'));
+	$card = array_values(array_filter($cards, fn($t) => $t['id'] === $a))[0];
+	check($card['corner'] === [$b, $c] && $card['profile'] === [] && $card['bound'] === [], 'corner tags: in the tree, separate from bound and profile tags');
+	$mid = (int) Db::pdo()->query('SELECT id FROM media ORDER BY id LIMIT 1')->fetchColumn();
+	$onFile = function () use ($mid) {
+		$ids = array_column(Taxonomy::forMedia([$mid])[$mid] ?? [], 'id');
+		sort($ids);
+		return $ids;
+	};
+	Taxonomy::assign([$mid], [$a]);
+	check(array_intersect([$a, $b, $c], $onFile()) === [$a, $b, $c], 'corner tags: tagging a file with the tag adds its corner tags too');
+	Taxonomy::unassign([$mid], [$a]);
+	check(array_intersect([$a, $b, $c], $onFile()) === [], 'corner tags: removing the tag removes them again');
+	Taxonomy::assign([$mid], [$a]);
+	$d = Taxonomy::ensureTerm($cat, 'cd');
+	$r = Taxonomy::setCornerTags($a, [$b, $c, $d]);
+	check($r['files'] === 1 && in_array($d, $onFile(), true), 'corner tags: a new corner tag goes onto files that already have the tag');
+	Taxonomy::unassign([$mid], [$a]);
+	Taxonomy::setCornerTags($a, [$b, $c]);
+	Taxonomy::mergeTerms($b, [$c]);
+	check(Taxonomy::cornerTags()[$a] === [$b], 'corner tags: merging stands the survivor in for the merged tag');
+	Taxonomy::deleteTerm($b);
+	check(Taxonomy::cornerTags() === [], 'corner tags: deleting a tag removes the links to and from it');
+	Taxonomy::setCornerTags($a, []);
+	check(Taxonomy::labels() === ['bound' => 'Tag info I', 'profile' => 'Tag info III', 'corner' => 'Tag card info II', 'info4' => 'Tag card info IV', 'info5' => 'Tag info V'], 'labels: defaults');
+	$tagged = $a;
+	$unfiled = Taxonomy::ensureTerm($cat, 'unfiled');
+	Taxonomy::assign([$mid], [$tagged]);
+	Taxonomy::setProfileTags($tagged, [$unfiled]);
+	Taxonomy::setBindings($tagged, [$unfiled]);
+	Taxonomy::setCornerTags($tagged, [$unfiled]);
+	check(Taxonomy::unusedLinks() === ['bound' => 0, 'corner' => 0, 'info4' => 0, 'info5' => 0, 'profile' => 0], 'unused links: a tag that files have through the link is not unused');
+	Taxonomy::unassign([$mid], [$tagged]);
+	$counts = Taxonomy::unusedLinks();
+	check($counts['bound'] === 1 && $counts['corner'] === 1 && $counts['profile'] === 1, 'unused links: links to tags without files are counted');
+	check(Taxonomy::pruneLinks(['profile']) === ['profile' => 1] && Taxonomy::unusedLinks()['profile'] === 0 && Taxonomy::unusedLinks()['bound'] === 1, 'unused links: only the chosen kind is removed');
+	check(throwsApi(fn() => Taxonomy::pruneLinks(['nope'])), 'unused links: an unknown kind is refused');
+	Taxonomy::pruneLinks(['bound', 'corner']);
+	check(Taxonomy::unusedLinks() === ['bound' => 0, 'corner' => 0, 'info4' => 0, 'info5' => 0, 'profile' => 0] && Taxonomy::ensureTerm($cat, 'unfiled') === $unfiled, 'unused links: the tags stay');
+	$mv = Taxonomy::ensureTerm($cat, 'mv');
+	Taxonomy::setProfileTags($tagged, [$mv]);
+	Taxonomy::assign([$mid], [$tagged]);
+	$r = Taxonomy::moveLink($tagged, $mv, 'profile', 'bound');
+	check((Taxonomy::profileTags()[$tagged] ?? []) === [] && (Taxonomy::bindings()[$tagged] ?? []) === [$mv] && $r['files'] === 1 && in_array($mv, $onFile(), true), 'move link: profile -> bound takes it off profile, binds it and adds it to files that have the tag');
+	Taxonomy::moveLink($tagged, $mv, 'bound', 'corner');
+	check((Taxonomy::bindings()[$tagged] ?? []) === [] && (Taxonomy::cornerTags()[$tagged] ?? []) === [$mv] && in_array($mv, $onFile(), true), 'move link: bound -> corner keeps what files already have');
+	check(throwsApi(fn() => Taxonomy::moveLink($tagged, $mv, 'corner', 'corner')) && throwsApi(fn() => Taxonomy::moveLink($tagged, $tagged, 'corner', 'bound')) && throwsApi(fn() => Taxonomy::moveLink($tagged, $mv, 'x', 'bound')), 'move link: same kind, itself and unknown kind are refused');
+	Taxonomy::unassign([$mid], [$tagged]);
+	Taxonomy::setCornerTags($tagged, []);
+	Taxonomy::setBindings($tagged, []);
+	$m2 = Taxonomy::ensureTerm($cat, 'mv2');
+	$other = Taxonomy::addCategory('Corner other');
+	$stray = Taxonomy::ensureTerm($other, 'stray');
+	Taxonomy::setProfileTags($tagged, [$mv, $m2]);
+	Taxonomy::setProfileTags($stray, [$m2]);
+	Taxonomy::assign([$mid], [$tagged]);
+	$dry = Taxonomy::moveAllLinks('profile', 'bound', $cat, true);
+	check($dry === ['links' => 2, 'cards' => 1, 'files' => 0] && count(Taxonomy::profileTags()[$tagged]) === 2, 'move all: a preview counts the links and changes nothing');
+	$res = Taxonomy::moveAllLinks('profile', 'bound', $cat, false);
+	check($res['links'] === 2 && $res['files'] === 1 && (Taxonomy::bindings()[$tagged] ?? []) === [$mv, $m2] && !isset(Taxonomy::profileTags()[$tagged]) && Taxonomy::profileTags()[$stray] === [$m2], 'move all: only the chosen category\'s cards are moved, and files that have the tag gain the tags');
+	Taxonomy::moveAllLinks('profile', 'corner', null, false);
+	check(!isset(Taxonomy::profileTags()[$stray]) && Taxonomy::cornerTags()[$stray] === [$m2], 'move all: without a category it covers every card');
+	check(throwsApi(fn() => Taxonomy::moveAllLinks('bound', 'bound', null, false)), 'move all: the same kind is refused');
+	Taxonomy::unassign([$mid], [$tagged]);
+	Taxonomy::setBindings($tagged, []);
+	Taxonomy::setCornerTags($stray, []);
+	Taxonomy::deleteCategory($other);
+	$i4 = Taxonomy::ensureTerm($cat, 'i4');
+	$i4b = Taxonomy::ensureTerm($cat, 'i4b');
+	Taxonomy::setInfo4Tags($tagged, [$i4, $tagged, 999999, $i4b]);
+	check(Taxonomy::info4Tags()[$tagged] === [$i4, $i4b], 'info IV: not itself, not one that does not exist');
+	Taxonomy::assign([$mid], [$tagged]);
+	check(in_array($i4, $onFile(), true) && in_array($i4b, $onFile(), true), 'info IV: files get them with the tag');
+	Taxonomy::unassign([$mid], [$tagged]);
+	Taxonomy::unassign([$mid], [$i4, $i4b]);
+	Taxonomy::moveLink($tagged, $i4, 'info4', 'profile');
+	check(Taxonomy::info4Tags()[$tagged] === [$i4b] && Taxonomy::profileTags()[$tagged] === [$i4], 'info IV: a tag moves to and from the other kinds');
+	$cardRow = array_values(array_filter(array_merge(...array_column(Taxonomy::tree(), 'terms')), fn($t) => $t['id'] === $tagged))[0];
+	check($cardRow['info4'] === [$i4b], 'info IV: listed on the tag in the tree');
+	Taxonomy::setProfileTags($tagged, []);
+	Taxonomy::deleteTerm($i4b);
+	check(Taxonomy::info4Tags() === [], 'info IV: deleting a tag removes the links to it');
+	$i5 = Taxonomy::ensureTerm($cat, 'i5');
+	Taxonomy::setInfo5Tags($tagged, [$i5, $tagged, 999999]);
+	check(Taxonomy::info5Tags()[$tagged] === [$i5], 'info V: not itself, not one that does not exist');
+	Taxonomy::assign([$mid], [$tagged]);
+	check(in_array($i5, $onFile(), true), 'info V: files get it with the tag');
+	Taxonomy::unassign([$mid], [$tagged, $i5]);
+	$cardRow = array_values(array_filter(array_merge(...array_column(Taxonomy::tree(), 'terms')), fn($t) => $t['id'] === $tagged))[0];
+	check($cardRow['info5'] === [$i5], 'info V: listed on the tag in the tree');
+	Taxonomy::deleteTerm($i5);
+	check(Taxonomy::info5Tags() === [], 'info V: deleting a tag removes the links to it');
+	Taxonomy::setLabels('Talent tags', '', ' Extras ', '');
+	check(Taxonomy::labels() === ['bound' => 'Talent tags', 'profile' => 'Tag info III', 'corner' => 'Extras', 'info4' => 'Tag card info IV', 'info5' => 'Tag info V'], 'labels: a chosen name replaces the default, an empty one keeps it');
+	$tooLong = false;
+	try { Taxonomy::setLabels(str_repeat('x', 31), '', '', ''); } catch (ApiException $e) { $tooLong = true; }
+	check($tooLong, 'labels: more than 30 characters is refused');
+	Taxonomy::setLabels('', '', '', '');
+	check(Taxonomy::labels() === Taxonomy::DEFAULT_LABELS, 'labels: empty names go back to the defaults');
+	Taxonomy::deleteCategory($cat);
 }
 
 // ---- cleanup ----
@@ -1088,6 +1573,7 @@ rrmdir(PLAYLIST_DIR);
 rrmdir(PHOTOS_DIR);
 @unlink(DELETE_LOG);
 rrmdir(THUMBS_DIR . '/video');
+rrmdir(THUMBS_DIR . '/tiny');
 rrmdir(THUMBS_DIR);
 if (DB_DRIVER === 'mysql') {
 	$admin->exec('DROP DATABASE pixel_library_test');
