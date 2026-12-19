@@ -96,8 +96,8 @@ require_once __DIR__ . '/../../common/bootstrap.php';
 
 <div id="toast" class="toast" hidden></div>
 <script src="<?= asset('assets/common.js') ?>"></script>
-<script src="<?= asset('assets/tagedit.js') ?>"></script>
-<script src="<?= asset('assets/browse.js') ?>"></script>
+<script src="<?= asset('assets/tag-editor.js') ?>"></script>
+<script src="<?= asset('assets/tiles.js') ?>"></script>
 <script src="<?= asset('assets/icons.js') ?>"></script>
 </body>
 </html>

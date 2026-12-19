@@ -3,7 +3,7 @@
 	'use strict';
 
 	const { api, el, toast, withLoading, picturePicker, categoryPicture } = BA;
-	const PROFILES = 'api/actors.php';
+	const PROFILES = 'api/profiles.php';
 	const TAX = 'api/taxonomy.php';
 	const plural = (n, one) => n.toLocaleString() + ' ' + one + (n === 1 ? '' : 's');
 	let request = 0;

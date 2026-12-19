@@ -210,7 +210,7 @@
 		const term = termIndex.get(id).term;
 		if (!confirm('Delete the tag "' + term.name + '"?\n\nIt is removed from ' + plural(term.count, 'file') + ', with its photo, notes and field values. The files themselves are not touched. This cannot be undone.')) return;
 		try {
-			await api('api/actors.php', { action: 'delete', ids: [id] });
+			await api('api/profiles.php', { action: 'delete', ids: [id] });
 			toast('Deleted "' + term.name + '".');
 			await fetchAll();
 			refreshFilters();
@@ -239,7 +239,7 @@
 		$('info').hidden = false;
 		let actor;
 		try {
-			actor = (await api('api/actors.php?id=' + id)).actor;
+			actor = (await api('api/profiles.php?id=' + id)).actor;
 		} catch (e) {
 			$('info').hidden = true;
 			return toast(e.message, true);

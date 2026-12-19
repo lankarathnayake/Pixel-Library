@@ -30,7 +30,7 @@ if (!is_file($row['path'])) {
 	exit('The file is no longer at its registered location.');
 }
 
-$thumb = Thumbnailer::forMedia($row);
+$thumb = ImageThumbs::forMedia($row);
 if ($thumb !== null) {
 	FileStreamer::send($thumb, 'image/jpeg');
 }

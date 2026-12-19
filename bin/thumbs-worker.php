@@ -4,9 +4,9 @@
  * no request time limits. Safe to run while the web page's "Generate previews" is also used
  * (each video is claimed by exactly one worker), and safe to stop and restart at any time.
  *
- *   php bin/thumbs.php                  make previews for every video that has none
- *   php bin/thumbs.php --limit=50       stop after 50 videos
- *   php bin/thumbs.php --retry-failed   also re-queue videos that failed before
+ *   php bin/thumbs-worker.php                  make previews for every video that has none
+ *   php bin/thumbs-worker.php --limit=50       stop after 50 videos
+ *   php bin/thumbs-worker.php --retry-failed   also re-queue videos that failed before
  *
  * Uses the same config.php / config.local.php as the web app (so the same database and ffmpeg paths).
  */
@@ -26,7 +26,7 @@ foreach (array_slice($argv, 1) as $arg) {
 	} elseif ($arg === '--retry-failed') {
 		$retry = true;
 	} else {
-		fwrite(STDERR, "Unknown option: $arg\nUsage: php bin/thumbs.php [--limit=N] [--retry-failed]\n");
+		fwrite(STDERR, "Unknown option: $arg\nUsage: php bin/thumbs-worker.php [--limit=N] [--retry-failed]\n");
 		exit(2);
 	}
 }

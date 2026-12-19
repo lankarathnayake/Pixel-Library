@@ -3,7 +3,7 @@
 	'use strict';
 
 	const { api, el, toast, withLoading, photoUrl, openBind, picturePicker, categoryPicture } = BA;
-	const PROFILES = 'api/actors.php';
+	const PROFILES = 'api/profiles.php';
 	const TAX = 'api/taxonomy.php';
 	const plural = (n, one) => n.toLocaleString() + ' ' + one + (n === 1 ? '' : 's');
 	let request = 0;
@@ -36,7 +36,7 @@
 		// ---- photo (saved straight away) ----
 		const placeholder = categories.find((c) => c.id === tag.category_id).placeholder;
 		const photoBox = () => picturePicker({
-			url: 'api/actor_photo.php',
+			url: 'api/profile_photo.php',
 			fields: { id },
 			src: () => (tag.photo ? photoUrl(id, tag.photo) : null),
 			letter: tag.name,

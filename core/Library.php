@@ -460,7 +460,7 @@ class Library {
 			}
 		}
 		foreach ($ids as $id) {
-			Thumbnailer::forget($id);
+			ImageThumbs::forget($id);
 			VideoThumbs::forgetFiles($id);
 		}
 		return $removed;

@@ -208,8 +208,8 @@ require_once __DIR__ . '/common/bootstrap.php';
 <div id="toast" class="toast" hidden></div>
 
 <script src="<?= asset('assets/common.js') ?>"></script>
-<script src="<?= asset('assets/convertdlg.js') ?>"></script>
-<script src="<?= asset('assets/app.js') ?>"></script>
+<script src="<?= asset('assets/convert-dialog.js') ?>"></script>
+<script src="<?= asset('assets/library.js') ?>"></script>
 <script src="<?= asset('assets/icons.js') ?>"></script>
 </body>
 </html>

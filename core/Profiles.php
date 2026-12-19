@@ -6,7 +6,7 @@
  * Tags themselves (name, files tagged) stay in Taxonomy; this class only holds the extra information.
  * All SQL is plain (no ON DUPLICATE KEY etc.) and deletes are explicit, so it stays portable.
  */
-class Actors {
+class Profiles {
 
 	private const CHUNK = 500;
 	private const MAX_FIELDS = 50;
@@ -406,7 +406,7 @@ class Actors {
 	public static function deletePhotoFile(string $name): void {
 		if (preg_match('/^[a-f0-9]{12}\.(jpg|png|gif|webp)$/', $name)) { // never delete anything else
 			@unlink(rtrim(PHOTOS_DIR, '/\\') . '/' . $name);
-			Thumbnailer::forgetTiny($name);
+			ImageThumbs::forgetTiny($name);
 		}
 	}
 

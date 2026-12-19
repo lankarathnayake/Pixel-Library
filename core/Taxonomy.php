@@ -93,7 +93,7 @@ class Taxonomy {
 	 */
 	public static function setCategoryPhoto(int $id, ?string $path, string $kind = 'photo'): ?string {
 		$old = self::categoryPhoto($id, $kind);
-		$name = $path === null ? null : Actors::storeImage($path);
+		$name = $path === null ? null : Profiles::storeImage($path);
 		if ($id === self::ALL_CARD) {
 			if (!is_dir(PHOTOS_DIR)) {
 				@mkdir(PHOTOS_DIR, 0777, true);
@@ -103,7 +103,7 @@ class Taxonomy {
 			Db::pdo()->prepare("UPDATE category SET $kind = ? WHERE id = ?")->execute([$name, $id]);
 		}
 		if ($old) {
-			Actors::deletePhotoFile($old);
+			Profiles::deletePhotoFile($old);
 		}
 		return $name;
 	}
@@ -139,8 +139,8 @@ class Taxonomy {
 			$ids = $pdo->prepare('SELECT id FROM term WHERE category_id = ?');
 			$ids->execute([$id]);
 			$termIds = $ids->fetchAll(PDO::FETCH_COLUMN);
-			Actors::forgetTerms($termIds);
-			Actors::forgetCategoryFields($id);
+			Profiles::forgetTerms($termIds);
+			Profiles::forgetCategoryFields($id);
 			self::forgetBindings($termIds);
 			self::forgetProfileTags($termIds);
 			self::forgetCornerTags($termIds);
@@ -155,7 +155,7 @@ class Taxonomy {
 			throw $e;
 		}
 		foreach ($pictures as $picture) {
-			Actors::deletePhotoFile($picture);
+			Profiles::deletePhotoFile($picture);
 		}
 	}
 
@@ -433,7 +433,7 @@ class Taxonomy {
 		$pdo->beginTransaction();
 		try {
 			$pdo->prepare('DELETE FROM media_term WHERE term_id = ?')->execute([$id]);
-			Actors::forgetTerms([$id]); // profile, custom field values, list membership
+			Profiles::forgetTerms([$id]); // profile, custom field values, list membership
 			self::forgetBindings([$id]);
 			self::forgetProfileTags([$id]);
 			self::forgetCornerTags([$id]);
@@ -527,7 +527,7 @@ class Taxonomy {
 			throw $e;
 		}
 		foreach ($photos as $photo) {
-			Actors::deletePhotoFile($photo);
+			Profiles::deletePhotoFile($photo);
 		}
 		foreach ($targets as $id) {
 			self::applyBindings($id);
@@ -566,7 +566,7 @@ class Taxonomy {
 			throw $e;
 		}
 		foreach ($photos as $photo) {
-			Actors::deletePhotoFile($photo);
+			Profiles::deletePhotoFile($photo);
 		}
 		self::applyBindings($targetId);
 		return ['merged' => count($sources), 'files_gained' => $gained];
@@ -625,7 +625,7 @@ class Taxonomy {
 		self::mergeCornerTags($targetId, $sourceId);
 		self::mergeInfo4Tags($targetId, $sourceId);
 		self::mergeInfo5Tags($targetId, $sourceId);
-		$photo = Actors::mergeInto($targetId, $sourceId);
+		$photo = Profiles::mergeInto($targetId, $sourceId);
 		if ($photo !== null) {
 			$photos[] = $photo;
 		}

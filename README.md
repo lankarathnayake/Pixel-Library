@@ -131,7 +131,7 @@ this README) answers 404.
 **One request at a time.** PHP's built-in server on Windows handles a single request at a time. In practice that is fine
 for one person, and the app is built for it: video is sent in 8 MB slices (browsers ask for the next slice as it plays),
 and the long jobs (previews, duplicate scan) run in 3-second slices. Very large jobs are best done with
-`php bin\thumbs.php`, which is a separate process.
+`php bin\thumbs-worker.php`, which is a separate process.
 
 ### Other ways to run it
 
@@ -165,9 +165,9 @@ any setting. Already have ffmpeg? Put it on your PATH, or set `FFMPEG_PATH` / `F
 - **When they are made:** not while adding (a big folder would take hours). Every new video is queued as
   *pending*; then either click **Generate previews** in Configuration -> Library tools -> Video previews (shows progress, has a Stop button; a small Previews button appears in the library's filter bar while videos are waiting), or - better for thousands of videos - run the worker in a terminal:
   ```
-  php bin/thumbs.php                 # everything pending; safe to Ctrl+C and re-run
-  php bin/thumbs.php --limit=50      # just 50 videos
-  php bin/thumbs.php --retry-failed  # also re-try videos that failed before
+  php bin/thumbs-worker.php                 # everything pending; safe to Ctrl+C and re-run
+  php bin/thumbs-worker.php --limit=50      # just 50 videos
+  php bin/thumbs-worker.php --retry-failed  # also re-try videos that failed before
   ```
   **Just some videos:** tick them in the grid and press **Generate previews (N)** in the bulk bar (N = how many of
   the selected videos still need them; videos that already have previews are skipped). If every selected video
@@ -192,7 +192,7 @@ also lets you use the same page for any other category (Studios, ...).
 - **Profile** (click a name): photo, name (renames the tag), notes and your custom fields. "Show the files" opens the library
   filtered to that actor; actor names in the viewer's side panel link to their profile.
 - **Photo:** upload a JPG/PNG/WebP/GIF (max 5 MB) or drop it on the picture. The file's real content is checked, it is stored
-  under a generated name in `storage/actors/` (git-ignored) and only served by `api/photo.php` from the database record. A new
+  under a generated name in `storage/actors/` (git-ignored) and only served by `api/profile_photo.php` from the database record. A new
   upload replaces (and deletes) the old one; deleting the actor deletes the photo. No photo = a coloured initial.
 - **Photos beside names:** wherever the library shows an actor (the Filters panel and the tag/actor chips in the viewer's
   side panel), an actor *with* a photo gets a small round photo next to the name. Hovering the photo enlarges it in a card
@@ -377,7 +377,7 @@ goes for the original after "Playable copies", copies you discard, and files rem
 ## How it works
 
 - The browser can't tell a web server a file's real path, so the "select file/folder" step is a **server-side
-  folder browser** (`api/fs.php`): the PHP process lists folders on the machine it runs on. That is why the
+  folder browser** (`api/browse_folders.php`): the PHP process lists folders on the machine it runs on. That is why the
   app is meant to run on the same computer you're using.
 - `media` rows hold the absolute path, a hash of it (for de-duplication; case-insensitive on Windows), type,
   size, modified time and image dimensions.
@@ -393,7 +393,7 @@ common/                    bootstrap      tests/    backend tests
 start.bat  router.php      standalone launcher + its router
 tools/get-php.ps1          portable PHP downloader    tools/get-ffmpeg.ps1   ffmpeg downloader
 update.bat                 ZIP installs: update to the latest version (tools/update.ps1)
-bin/thumbs.php             CLI worker for video previews
+bin/thumbs-worker.php             CLI worker for video previews
 bin/migrate-mysql-to-sqlite.php   one-off copy of a MySQL library into SQLite
 ```
 
@@ -435,7 +435,7 @@ plain SQL both understand; deletes are explicit rather than relying on cascades.
   (numbered; the file's `PRAGMA user_version` says how far it is). Bump `Db::SCHEMA_VERSION` when adding one.
 - **SQL rule for contributors:** a PDO parameter is text; SQLite only converts it to a number when it is compared with a
   column, not an expression - write `ROUND(x) = ROUND(?)`, not `ROUND(x) = ?`.
-- SQLite runs in WAL mode with a 15-second busy timeout, so the web server and `bin/thumbs.php` can work at the same time.
+- SQLite runs in WAL mode with a 15-second busy timeout, so the web server and `bin/thumbs-worker.php` can work at the same time.
 ## License
 
 MIT - see `LICENSE`.

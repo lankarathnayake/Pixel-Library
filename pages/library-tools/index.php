@@ -75,6 +75,6 @@ require_once __DIR__ . '/../../common/bootstrap.php';
 
 <div id="toast" class="toast" hidden></div>
 <script src="<?= asset('assets/common.js') ?>"></script>
-<script src="<?= asset('assets/librarytools.js') ?>"></script>
+<script src="<?= asset('assets/library-tools.js') ?>"></script>
 </body>
 </html>

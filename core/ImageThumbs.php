@@ -1,7 +1,7 @@
 <?php
 
 /** Cached JPEG thumbnails for images. Needs PHP's GD extension; without it callers fall back to the original. */
-class Thumbnailer {
+class ImageThumbs {
 
 	private const MAX_PIXELS = 60000000; // don't decode enormous images (GD would exhaust memory)
 
