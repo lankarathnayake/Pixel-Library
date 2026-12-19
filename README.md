@@ -386,7 +386,7 @@ goes for the original after "Playable copies", copies you discard, and files rem
   thumbnails.
 
 ```
-index.php / tags/   pages          assets/   CSS + JS (no framework, no build step)
+index.php, pages/    pages          assets/   CSS + JS (no framework, no build step)
 api/                  JSON endpoints and streaming core/     PHP classes (all SQL lives here)
 api/file.php, thumb.php   streaming      db/       schemas (sqlite + mysql) and migrations
 common/                    bootstrap      tests/    backend tests

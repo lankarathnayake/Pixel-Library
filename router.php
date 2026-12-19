@@ -26,11 +26,12 @@ if (strpbrk($uriPath, "\0:") !== false) { // NUL bytes, drive letters, NTFS stre
 	exit;
 }
 
-// Pages that live in a folder as its index.php. The address needs the closing slash.
+// The pages live in pages/<name>/index.php but are reached at /<name>/ (the address needs the closing slash).
 $folders = 'playlists|settings|duplicates|auto-tag|home|categories|tags|configuration|library-tools|tag-settings|play';
 if (preg_match("#^/($folders)(/?)$#", $uriPath, $m)) {
 	if ($m[2] === '/') {
-		return false;
+		require __DIR__ . '/pages/' . $m[1] . '/index.php';
+		return true;
 	}
 	$query = (string) parse_url($_SERVER['REQUEST_URI'], PHP_URL_QUERY);
 	header('Location: /' . $m[1] . '/' . ($query !== '' ? '?' . $query : ''), true, 301);
@@ -42,7 +43,7 @@ $real = realpath($root . $uriPath);
 $ok = false;
 if ($real !== false && is_file($real) && strncasecmp($real, $root . DIRECTORY_SEPARATOR, strlen($root) + 1) === 0) {
 	$rel = str_replace('\\', '/', substr($real, strlen($root) + 1));
-	$ok = preg_match("#^(assets/[^/].*|api/[^/]+\.php|($folders)/index\.php|[^/]+\.php)$#i", $rel) === 1
+	$ok = preg_match("#^(assets/[^/].*|api/[^/]+\.php|[^/]+\.php)$#i", $rel) === 1
 		&& !preg_match('#^(config[^/]*|router)\.php$#i', $rel);
 	// Only ever run the file that was asked for: "/x.php/extra" style PATH_INFO requests are not used by this app.
 	if ($ok && strcasecmp(str_replace('\\', '/', $root) . '/' . $rel, str_replace('\\', '/', $root) . $uriPath) !== 0) {

@@ -12,3 +12,14 @@ playlist.php
 play.php
 assets/actors.js
 tag-manager/index.php
+playlists/index.php
+settings/index.php
+duplicates/index.php
+auto-tag/index.php
+home/index.php
+categories/index.php
+tags/index.php
+configuration/index.php
+library-tools/index.php
+tag-settings/index.php
+play/index.php

@@ -130,6 +130,11 @@ try {
 			New-Item -ItemType Directory -Force (Split-Path $bk) | Out-Null
 			Move-Item -LiteralPath $old -Destination $bk -Force
 			$retired++
+			$dir = Split-Path $old
+			while ($dir -and $dir.Length -gt $root.Length -and $dir.StartsWith($root) -and -not (Get-ChildItem -LiteralPath $dir -Force | Select-Object -First 1)) {
+				Remove-Item -LiteralPath $dir -Force
+				$dir = Split-Path $dir
+			}
 		}
 	}
 	$old = @(Get-ChildItem -LiteralPath (Join-Path $root 'update-backup') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{8}-\d{6}$' } | Sort-Object Name -Descending | Select-Object -Skip 5)

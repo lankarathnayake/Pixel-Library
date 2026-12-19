@@ -8,6 +8,9 @@
 # Block direct HTTP access to code / migration / cache directories.
 # These are only ever reached via PHP include from a page or endpoint.
 RewriteEngine On
+# The pages live in pages/<name>/ but are reached at /<name>/ (same as router.php does).
+RewriteRule ^(playlists|settings|duplicates|auto-tag|home|categories|tags|configuration|library-tools|tag-settings|play)$ $1/ [R=301,L]
+RewriteRule ^(playlists|settings|duplicates|auto-tag|home|categories|tags|configuration|library-tools|tag-settings|play)/$ pages/$1/index.php [L,QSA]
 RewriteRule ^(core|common|db|storage|tests|bin)(/|$) - [F,L]
 
 # Basic hardening headers.
