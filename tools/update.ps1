@@ -7,7 +7,8 @@
   What it does: downloads the latest code (a ~1 MB ZIP from github.com/lankarathnayake/Pixel-Library over HTTPS), and replaces
   the app's own files. It NEVER touches your library or settings: the storage folder (database, thumbnails, photos,
   playlists), the php and ffmpeg folders, config.local.php and php.path. Files it replaces are first copied to
-  update-backup\<date>\ so you can go back. Your database upgrades itself on the next start when a new version needs it.
+  update-backup\<date>\ so you can go back. Files the new version has retired (listed in tools\retired-files.txt) are moved
+  there too, and only the newest 5 update backups are kept. Your database upgrades itself on the next start when a new version needs it.
 
   In a git clone it does nothing: use `git pull` there.
 
@@ -116,9 +117,27 @@ try {
 		}
 		Copy-Item -LiteralPath $f.FullName -Destination $dest -Force
 	}
+	$retired = 0
+	$list = Join-Path $src.FullName 'tools\retired-files.txt'
+	if (Test-Path -LiteralPath $list) {
+		foreach ($line in Get-Content -LiteralPath $list) {
+			$rel = $line.Trim().Replace('/', '\')
+			if ($rel -eq '' -or $rel.StartsWith('#') -or $rel.StartsWith('\') -or $rel -match '(^|\\)\.\.(\\|$)' -or $rel -match ':' -or (Test-Protected $rel)) { continue }
+			if (Test-Path -LiteralPath (Join-Path $src.FullName $rel)) { continue }
+			$old = Join-Path $root $rel
+			if (-not (Test-Path -LiteralPath $old -PathType Leaf)) { continue }
+			$bk = Join-Path $backup $rel
+			New-Item -ItemType Directory -Force (Split-Path $bk) | Out-Null
+			Move-Item -LiteralPath $old -Destination $bk -Force
+			$retired++
+		}
+	}
+	$old = @(Get-ChildItem -LiteralPath (Join-Path $root 'update-backup') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{8}-\d{6}$' } | Sort-Object Name -Descending | Select-Object -Skip 5)
+	foreach ($d in $old) { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue }
 	Write-Host ''
 	Write-Host "Updated to version $(Short $new): $changed file(s) replaced, $added new, $same already identical."
-	if ($changed -gt 0) { Write-Host "The replaced files were copied to: $backup" }
+	if ($retired -gt 0) { Write-Host "$retired old file(s) the new version no longer uses were moved out of the way (into the backup folder)." }
+	if ($changed -gt 0 -or $retired -gt 0) { Write-Host "The replaced files were copied to: $backup" }
 	Write-Host 'Start the app as usual (start.bat). If a newer database layout is needed it upgrades itself.'
 } finally {
 	Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
