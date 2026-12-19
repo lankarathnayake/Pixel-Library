@@ -1,11 +1,11 @@
-/* The player page (play.php): one video, using the player settings from the Settings page. */
+/* The player page (play/): one video, using the player settings from the Settings page. */
 (function () {
 	'use strict';
 
 	const { el } = BA;
 	const stage = document.getElementById('play-stage');
 	const ps = BA.player.get();
-	const v = el('video', { src: 'file.php?id=' + stage.dataset.id, controls: true, autoplay: ps.autoplay, playsInline: true });
+	const v = el('video', { src: 'api/file.php?id=' + stage.dataset.id, controls: true, autoplay: ps.autoplay, playsInline: true });
 	v.volume = ps.volume;
 	v.muted = ps.muted;
 	v.defaultPlaybackRate = ps.speed;

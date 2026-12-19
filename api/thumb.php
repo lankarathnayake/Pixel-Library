@@ -1,11 +1,11 @@
 <?php
 /**
- * GET thumb.php?id=N        Thumbnail for an image (cached JPEG). Falls back to the
+ * GET api/thumb.php?id=N        Thumbnail for an image (cached JPEG). Falls back to the
  *                           original file when GD is not available or it can't be decoded.
- * GET thumb.php?id=N&n=I    Preview frame number I (0-based) of a video, as recorded in
+ * GET api/thumb.php?id=N&n=I    Preview frame number I (0-based) of a video, as recorded in
  *                           the media_thumb table.
  */
-require_once __DIR__ . '/common/bootstrap.php';
+require_once __DIR__ . '/../common/bootstrap.php';
 
 $id = (int) ($_GET['id'] ?? 0);
 

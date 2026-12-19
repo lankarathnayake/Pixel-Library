@@ -74,8 +74,8 @@
 	// ---------------------------------------------------------------- groups
 
 	function thumbEl(f) {
-		if (f.type === 'image') return el('img', { className: 'dthumb', src: 'thumb.php?id=' + f.id, alt: '', loading: 'lazy' });
-		if (f.cover !== null) return el('img', { className: 'dthumb', src: 'thumb.php?id=' + f.id + '&n=' + f.cover, alt: '', loading: 'lazy' });
+		if (f.type === 'image') return el('img', { className: 'dthumb', src: 'api/thumb.php?id=' + f.id, alt: '', loading: 'lazy' });
+		if (f.cover !== null) return el('img', { className: 'dthumb', src: 'api/thumb.php?id=' + f.id + '&n=' + f.cover, alt: '', loading: 'lazy' });
 		return el('div', { className: 'dthumb ph' }, '▶');
 	}
 
@@ -91,7 +91,7 @@
 				el('div', { className: 'dname' }, f.name, f.id === g.keep ? el('span', { className: 'badge-keep' }, 'suggested to keep') : null),
 				el('div', { className: 'dpath', title: f.path }, f.folder),
 				el('div', { className: 'muted small' }, meta)),
-			f.type === 'video' ? el('a', { className: 'btn small', href: 'play.php?id=' + f.id, target: '_blank', rel: 'noopener', title: 'Play in a new tab' }, '▶ Play') : null);
+			f.type === 'video' ? el('a', { className: 'btn small', href: 'play/?id=' + f.id, target: '_blank', rel: 'noopener', title: 'Play in a new tab' }, '▶ Play') : null);
 	}
 
 	function tick(g, id, box) {
