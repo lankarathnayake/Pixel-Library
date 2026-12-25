@@ -195,6 +195,19 @@ main { padding: 14px 16px 40px; min-width: 0; }
 .chips.waiting .chip.off { opacity: .5; text-decoration: line-through; }
 .chips.waiting[hidden], .waiting-actions[hidden], .suggest[hidden] { display: none; }
 .waiting-actions { display: flex; gap: 6px; }
+.ai-actions { display: flex; gap: 6px; }
+.c-table { border-collapse: collapse; margin-top: 10px; width: 100%; }
+.c-table th, .c-table td { padding: 3px 8px; text-align: left; border-bottom: 1px solid var(--border); }
+.v-grid { align-self: stretch; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.v-grid-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.v-mark-tools { display: flex; align-items: center; gap: 8px; }
+.v-mark-tools[hidden] { display: none; }
+.v-marks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.v-frames { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; align-content: start; }
+.v-frames .v-shot { position: relative; display: block; width: 100%; padding: 0; border: 0; background: #000; cursor: pointer; aspect-ratio: 16 / 9; }
+.v-frames .v-shot.on { outline: 3px solid var(--warn); outline-offset: -3px; }
+.v-frames .v-shot img { width: 100%; height: 100%; object-fit: contain; }
+.v-frames .v-shot span { position: absolute; right: 4px; bottom: 4px; padding: 0 5px; border-radius: 3px; background: rgba(0, 0, 0, .7); color: #fff; font-size: 12px; }
 .suggest-wrap { position: relative; }
 .suggest { position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 30; display: flex; flex-direction: column; max-height: 260px; overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
 .suggest button { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
@@ -525,7 +538,7 @@ body.play-page { display: flex; flex-direction: column; height: 100vh; margin: 0
 
 /* ---- last watched highlight (library) ---- */
 .tile.last .thumb { border-color: var(--warn); box-shadow: 0 0 0 2px rgba(242, 184, 75, .35); }
-.last-tag { top: 6px; right: 6px; bottom: auto; left: auto; background: var(--warn); color: #201700; }
+.last-tag { top: 10px; right: 6px; bottom: auto; left: auto; background: var(--warn); color: #201700; }
 .tile.pulse .thumb { animation: last-pulse 1.3s ease-in-out 2; }
 @keyframes last-pulse { 50% { box-shadow: 0 0 0 8px rgba(242, 184, 75, .55); } }
 
@@ -797,3 +810,4 @@ body.play-page { display: flex; flex-direction: column; height: 100vh; margin: 0
 .copy-delta { color: var(--accent); }
 .cj-warn { color: var(--warn); margin-top: 2px; word-break: break-all; }
 .cj-problems { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.grid.no-text .corner, .grid.no-text .cap-in, .grid.no-text .badge:not(.warn) { display: none; }

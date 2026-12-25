@@ -16,6 +16,8 @@ class VideoThumbs {
 	public const RUNNING = 3;
 
 	private const STALE_CLAIM_MINUTES = 15;
+	public const MAX_FRAMES = 30; // the most "More previews" goes up to
+	private const MORE_STEP = 10;
 	private const MIN_FRAMES = 3; // fewer than this (or than planned, if less) => treat the video as failed
 
 	public static function dir(): string {
@@ -29,11 +31,11 @@ class VideoThumbs {
 	 * (under 3 seconds: a single frame from the start).
 	 * @return array<int, array{pct: float, time: float}>
 	 */
-	public static function plan(float $duration): array {
+	public static function plan(float $duration, ?int $count = null): array {
 		if ($duration < 3) { // too short for several distinct frames (and a 1-frame clip has nothing after t=0)
 			return [['pct' => 0.0, 'time' => 0.0]];
 		}
-		$n = $duration < 60 ? 5 : ($duration < 300 ? 6 : ($duration < 1200 ? 8 : 10));
+		$n = $count ?? ($duration < 60 ? 5 : ($duration < 300 ? 6 : ($duration < 1200 ? 8 : 10)));
 		$last = max(0.0, $duration - 0.5); // stay clear of the very end, where a seek may find no frame
 		$out = [];
 		for ($i = 0; $i < $n; $i++) {
@@ -144,26 +146,52 @@ class VideoThumbs {
 		return null;
 	}
 
-	/** Makes the previews for one claimed video. Returns 'done', 'failed' or 'missing'. */
-	public static function process(array $row): string {
+	/**
+	 * Remakes one video's previews with more frames. The old ones stay if this fails.
+	 * @return float[] the new preview times
+	 */
+	public static function more(int $mediaId): array {
+		$row = Library::find($mediaId);
+		if (!$row || $row['type'] !== 'video') {
+			throw new ApiException('That video is not in the library.');
+		}
+		$have = count(self::timesFor([$mediaId])[$mediaId] ?? []);
+		if (!$have) {
+			throw new ApiException('Generate its previews first.');
+		}
+		if ($have >= self::MAX_FRAMES) {
+			throw new ApiException('This video already has the most previews (' . self::MAX_FRAMES . ').');
+		}
+		if (self::process($row, min(self::MAX_FRAMES, $have + self::MORE_STEP)) !== 'done') {
+			throw new ApiException('More previews could not be made. The old ones are kept.');
+		}
+		return self::timesFor([$mediaId])[$mediaId];
+	}
+
+	/** Makes the previews for one claimed video. Returns 'done', 'failed' or 'missing'. With $count: a remake by more(). */
+	public static function process(array $row, ?int $count = null): string {
 		$id = (int) $row['id'];
 		if (!is_file($row['path'])) {
 			Library::markMissing($id);
-			self::setStatus($id, self::PENDING);
+			if ($count === null) {
+				self::setStatus($id, self::PENDING);
+			}
 			return 'missing';
 		}
 		$info = Ffmpeg::probe($row['path']);
+		$giveUp = fn() => $count === null ? self::fail($id) : 'failed';
 		if ($info === null) {
-			return self::fail($id);
+			return $giveUp();
 		}
 
-		$dir = self::dir() . '/' . $id;
+		$keep = self::dir() . '/' . $id;
+		$dir = $count === null ? $keep : $keep . '-new'; // a remake is built aside so a failure loses nothing
 		self::removeDir($dir);
 		if (!@mkdir($dir, 0777, true) && !is_dir($dir)) {
-			return self::fail($id);
+			return $giveUp();
 		}
 
-		$plan = self::plan($info['duration']);
+		$plan = self::plan($info['duration'], $count);
 		$cmds = [];
 		foreach ($plan as $i => $p) {
 			$cmds[$i] = Ffmpeg::frameCommand($row['path'], $p['time'], $dir . '/' . $i . '.jpg');
@@ -181,7 +209,15 @@ class VideoThumbs {
 		}
 		if (count($frames) < min(self::MIN_FRAMES, count($plan))) {
 			self::removeDir($dir);
-			return self::fail($id);
+			return $giveUp();
+		}
+		if ($dir !== $keep) {
+			self::removeDir($keep);
+			if (!@rename($dir, $keep)) {
+				self::removeDir($dir);
+				return self::fail($id);
+			}
+			$dir = $keep;
 		}
 
 		$pdo = Db::pdo();

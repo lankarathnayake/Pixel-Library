@@ -57,6 +57,37 @@ require_once __DIR__ . '/../../common/bootstrap.php';
 		</div>
 	</section>
 
+	<section class="set-card" id="s-ai">
+		<h2>Tag suggestions (local AI)</h2>
+		<p class="hint">
+			Full paths of llama.cpp's <strong>llama-server</strong>, a vision model and its mmproj file, all on this computer.
+			Leave a box empty to use the value from the config file.
+		</p>
+		<form id="ai-form" class="set-form">
+			<label class="grow">Server program <input id="ai-server" type="text" placeholder="C:\llm\bin\llama-server.exe" autocomplete="off" spellcheck="false"></label>
+			<label class="grow">Model (.gguf) <input id="ai-model" type="text" autocomplete="off" spellcheck="false"></label>
+			<label class="grow">mmproj (.gguf) <input id="ai-mmproj" type="text" autocomplete="off" spellcheck="false"></label>
+			<button id="ai-save" class="btn primary" type="submit">Save</button>
+		</form>
+		<div class="set-foot">
+			<button id="ai-stop" class="btn small" type="button" disabled>Stop model</button>
+			<span id="ai-state" class="muted small"></span>
+		</div>
+	</section>
+
+	<section class="set-card" id="s-classifier">
+		<h2>Tag classifier (learned from your library)</h2>
+		<p class="hint">
+			Learns from the videos you have tagged and the frames you have marked. A tag needs 50 tagged videos, or marked
+			frames in 20. Retrain after tagging more; it runs in the background and changes no videos or tags.
+		</p>
+		<div class="set-foot" style="margin-top:0">
+			<button id="c-train" class="btn small" type="button" disabled>Retrain</button>
+			<span id="c-state" class="muted small"></span>
+		</div>
+		<div id="c-tags"></div>
+	</section>
+
 	<section class="set-card" id="s-move">
 		<h2>Move library location</h2>
 		<p class="hint">
@@ -136,6 +167,8 @@ require_once __DIR__ . '/../../common/bootstrap.php';
 <script src="<?= asset('assets/common.js') ?>"></script>
 <script src="<?= asset('assets/settings.js') ?>"></script>
 <script src="<?= asset('assets/relocate.js') ?>"></script>
+<script src="<?= asset('assets/ai-settings.js') ?>"></script>
+<script src="<?= asset('assets/classifier-settings.js') ?>"></script>
 <script src="<?= asset('assets/icons.js') ?>"></script>
 </body>
 </html>

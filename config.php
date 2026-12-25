@@ -82,3 +82,17 @@ defined('PHOTOS_DIR') || define('PHOTOS_DIR', __DIR__ . '/storage/actors');
 defined('PLAYLIST_DIR') || define('PLAYLIST_DIR', __DIR__ . '/storage/playlists');
 // VLC and PotPlayer are found automatically in their usual install folders. Any other player: full path to its .exe.
 defined('PLAYER_PATH') || define('PLAYER_PATH', '');
+
+// Tag suggestions from a local vision model (llama.cpp's llama-server); off while these files are not set.
+// Classifier trained on this library (tools/classifier.py): a Python with torch, transformers and scikit-learn.
+defined('CLASSIFIER_PYTHON') || define('CLASSIFIER_PYTHON', '');
+defined('CLASSIFIER_DIR') || define('CLASSIFIER_DIR', __DIR__ . '/storage/classifier');
+defined('CLASSIFIER_CACHE') || define('CLASSIFIER_CACHE', __DIR__ . '/storage/classifier/models');
+
+defined('AI_SERVER') || define('AI_SERVER', '');
+defined('AI_MODEL') || define('AI_MODEL', '');
+defined('AI_MMPROJ') || define('AI_MMPROJ', '');
+defined('AI_PORT') || define('AI_PORT', 8687);
+defined('AI_CATEGORY') || define('AI_CATEGORY', 'Tags');
+defined('AI_FRAMES') || define('AI_FRAMES', 30); // preview frames sent per video (a video has at most 30)
+defined('AI_IDLE_SECONDS') || define('AI_IDLE_SECONDS', 900); // the model leaves video memory after this long unused

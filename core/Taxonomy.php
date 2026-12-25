@@ -305,6 +305,35 @@ class Taxonomy {
 		return $apply($to, array_values(array_unique(array_merge($current($to), [$tagId]))));
 	}
 
+	/**
+	 * Adds the tag $tagId, as one kind of link, to the cards of every tag in $termIds (kept as they are, only added to). Kinds
+	 * that add to files also give the tag to the files that already have each card's tag.
+	 * @return array{added:int, already:int, files:int} cards changed, cards that already had it, files that gained a tag
+	 */
+	public static function addLinkToMany(string $kind, int $tagId, array $termIds): array {
+		if (!isset(self::LINK_TABLES[$kind])) {
+			throw new ApiException('Choose a kind of tag.');
+		}
+		self::termRow($tagId);
+		$termIds = array_values(array_unique(array_filter(array_map('intval', $termIds), fn($id) => $id > 0 && $id !== $tagId)));
+		if (!$termIds) {
+			throw new ApiException('Choose at least one other tag.');
+		}
+		$lists = ['bound' => self::bindings(), 'corner' => self::cornerTags(), 'info4' => self::info4Tags(), 'info5' => self::info5Tags(), 'profile' => self::profileTags()][$kind];
+		$out = ['added' => 0, 'already' => 0, 'files' => 0];
+		foreach ($termIds as $termId) {
+			self::termRow($termId);
+			$current = $lists[$termId] ?? [];
+			if (in_array($tagId, $current, true)) {
+				$out['already']++;
+				continue;
+			}
+			$out['files'] += self::setKind($kind, $termId, array_merge($current, [$tagId]))['files'];
+			$out['added']++;
+		}
+		return $out;
+	}
+
 	private static function setKind(string $kind, int $termId, array $ids): array {
 		switch ($kind) {
 			case 'bound':
@@ -612,6 +641,10 @@ class Taxonomy {
 		if (($inheritedStars = $stars->fetchColumn()) !== null && $inheritedStars !== false) { // like the sort order: the survivor's own rating wins
 			$pdo->prepare('UPDATE term SET rating = ? WHERE id = ? AND rating IS NULL')->execute([$inheritedStars, $targetId]);
 		}
+		// marked frames move to the survivor, without doubling up
+		$pdo->prepare('DELETE FROM frame_tag WHERE term_id = ? AND EXISTS (SELECT 1 FROM (SELECT media_id, time_sec FROM frame_tag WHERE term_id = ?) k WHERE k.media_id = frame_tag.media_id AND k.time_sec = frame_tag.time_sec)')
+			->execute([$sourceId, $targetId]);
+		$pdo->prepare('UPDATE frame_tag SET term_id = ? WHERE term_id = ?')->execute([$targetId, $sourceId]);
 		self::forgetBindings([$sourceId]);
 		$pdo->prepare('DELETE FROM term_binding WHERE term_id = ? OR bound_term_id = ?')->execute([$targetId, $targetId]);
 		$bind = $pdo->prepare('INSERT INTO term_binding (term_id, bound_term_id) VALUES (?, ?)');
@@ -1059,6 +1092,7 @@ class Taxonomy {
 					$stillWanted = self::withBound($others, $bindings);
 					foreach (array_merge($removing, array_intersect(array_diff($dependants, $stillWanted), $has)) as $termId) {
 						$del->execute([$mediaId, $termId]);
+						$pdo->prepare('DELETE FROM frame_tag WHERE media_id = ? AND term_id = ?')->execute([$mediaId, $termId]);
 					}
 				}
 			}

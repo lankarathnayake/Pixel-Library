@@ -32,7 +32,8 @@ require_once __DIR__ . '/common/bootstrap.php';
 			<input id="q" type="search" placeholder="Search names, folders and keywords..." autocomplete="off">
 			<span class="spacer"></span>
 			<button id="btn-add" class="btn primary" type="button">+ Add files</button>
-			<button id="btn-settings" class="btn" type="button" title="How many files are loaded and shown at once">Display</button>
+			<button id="btn-text" class="btn" type="button" title="Show or hide the text on the file cards (type, size, date, name, length)">Hide text</button>
+		<button id="btn-settings" class="btn" type="button" title="How many files are loaded and shown at once">Display</button>
 		</div>
 		<div class="fbar">
 			<button id="fb-open" class="btn small primary" type="button" title="Choose tags and other filters">Filters</button>
@@ -103,7 +104,7 @@ require_once __DIR__ . '/common/bootstrap.php';
 </div>
 
 <!-- Viewer -->
-<div id="viewer" class="modal viewer" hidden>
+<div id="viewer" class="modal viewer" hidden data-ai="<?= TagSuggester::enabled() || Classifier::trained() ? h(mb_strtolower(AI_CATEGORY)) : '' ?>" data-qwen="<?= TagSuggester::enabled() ? 1 : '' ?>" data-classifier="<?= Classifier::trained() ? 1 : '' ?>">
 	<div class="viewer-stage" id="v-stage"></div>
 	<button class="nav prev" id="v-prev" type="button" aria-label="Previous">&#10094;</button>
 	<button class="nav next" id="v-next" type="button" aria-label="Next">&#10095;</button>

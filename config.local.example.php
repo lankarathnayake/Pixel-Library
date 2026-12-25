@@ -13,6 +13,16 @@ define('APP_TIMEZONE', 'UTC');
 
 // ---- Video previews: full paths if ffmpeg/ffprobe are not on the PATH ----
 // define('FFMPEG_PATH', 'C:\ffmpeg\bin\ffmpeg.exe');
+// ---- Tag suggestions in the viewer (optional): llama.cpp's llama-server and a vision model, all on this computer ----
+// define('AI_SERVER', 'C:\\llm\\bin\\llama-server.exe');
+// define('AI_MODEL', 'C:\\llm\\models\\vision-model.gguf');
+// define('AI_MMPROJ', 'C:\\llm\\models\\mmproj.gguf');
+// define('AI_FRAMES', 30); // fewer is faster, more sees more of the video
+// define('AI_CATEGORY', 'Tags'); // suggestions are chosen only from this category's tags
+
+// ---- Tag classifier learned from your own library (optional): a Python with torch, transformers and scikit-learn ----
+// define('CLASSIFIER_PYTHON', 'C:\\llm\\venv\\Scripts\\python.exe');
+
 // define('FFPROBE_PATH', 'C:\ffmpeg\bin\ffprobe.exe');
 
 // ---- Optional: limit the folder picker to these folders ----

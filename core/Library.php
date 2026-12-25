@@ -449,6 +449,7 @@ class Library {
 			try {
 				$pdo->prepare("DELETE FROM media_term WHERE media_id IN ($in)")->execute($chunk);
 				$pdo->prepare("DELETE FROM media_thumb WHERE media_id IN ($in)")->execute($chunk);
+				$pdo->prepare("DELETE FROM frame_tag WHERE media_id IN ($in)")->execute($chunk);
 				$pdo->prepare("DELETE FROM playlist_item WHERE media_id IN ($in)")->execute($chunk);
 				$del = $pdo->prepare("DELETE FROM media WHERE id IN ($in)");
 				$del->execute($chunk);

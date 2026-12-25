@@ -263,6 +263,81 @@ brings you back to it, even in a huge list. Nothing about this is stored: it onl
 - The list is stored in the `media_format` table (created and filled automatically in SQLite; on MySQL run
   `db/migrations/006-media-formats.mysql.sql` once). Image thumbnails need GD to decode the format (jpg, png, gif, webp, bmp, avif);
   other image formats are shown as the original file if your browser can display them.
+## Tag suggestions (local AI, optional)
+
+With [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` and a vision model (GGUF plus its mmproj file) set
+in `config.local.php` (`AI_SERVER`, `AI_MODEL`, `AI_MMPROJ`), the viewer shows **Suggest tags (AI)** on videos that have
+previews. The video's preview frames (up to `AI_FRAMES`, default 30) go to the model on `127.0.0.1`; it may only pick from the existing tags of one category
+(`AI_CATEGORY`, default `Tags`). The three locations can also be set on the Settings page, which shows whether the model is loaded and can stop it
+(so can **Stop model** in the viewer). Picks appear as waiting tags and nothing is saved until you press Save. **Try again** drops the unticked ones and asks for
+other likely tags; these are less certain than the first ones. The model starts on
+first use and is unloaded after `AI_IDLE_SECONDS` without requests. Suggestions can be wrong or incomplete.
+
+## Preview grid in the viewer
+
+Opening a video that has previews shows them in a grid first; click one to play from that moment, or **Play video** for the
+start. **More previews** adds 10 (up to 30); regenerating a video's previews goes back to the usual number.
+
+## Marking frames
+
+In the preview grid, **Mark frames** lets you tick frames and say which tag they show (the tag is also put on the video).
+Marks are stored by time in the video, in the `frame_tag` table, as examples for training a classifier.
+
+## Tag classifier (learned from your library)
+
+With `CLASSIFIER_PYTHON` set to a Python that has torch, transformers and scikit-learn, **Settings > Tag classifier** can
+train a small yes/no model per tag from your tagged videos and marked frames (`tools/classifier.py`). **Suggest tags** then
+asks it about the open video (one at a time), and Qwen, if set up, about the tags it has not learned. Training data and models
+stay in `storage/classifier/`. The only download is the SigLIP vision model, once.
+
+## Setting up the local AI (optional)
+
+The app works without any of this. Everything below runs on your own computer; the internet is only needed for the
+downloads. Written for Windows with an NVIDIA graphics card and tried on one with 8 GB of video memory. Keep the files
+**outside** the app folder (`C:\llm` below; any drive works).
+
+### 1. Suggest tags with a language model
+
+1. From [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) download both
+   `llama-<build>-bin-win-cuda-12.4-x64.zip` and `cudart-llama-bin-win-cuda-12.4-x64.zip`, and unzip both into `C:\llm\bin`.
+2. From [Qwen3-VL-8B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF) download
+   `Qwen3VL-8B-Instruct-Q4_K_M.gguf` and `mmproj-Qwen3VL-8B-Instruct-F16.gguf` into `C:\llm\models`.
+   Other vision models that llama.cpp supports should work too (each needs its own mmproj file).
+3. In the app open **Settings > Tag suggestions (local AI)**, paste the three full paths and **Save**:
+   `C:\llm\bin\llama-server.exe`, the model, and the mmproj file.
+
+The app starts the model when you first ask for tags. The first time can take a few minutes on a hard drive.
+
+### 2. The classifier that learns from your library
+
+1. Install [Python](https://www.python.org/downloads/) (tried with 3.14).
+2. In PowerShell:
+
+   ```powershell
+   python -m venv C:\llm\venv
+   C:\llm\venv\Scripts\python.exe -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+   C:\llm\venv\Scripts\python.exe -m pip install transformers pillow numpy scikit-learn
+   ```
+
+3. Add to `config.local.php` (create the file next to `config.php` if it is not there; it starts with `<?php`):
+
+   ```php
+   define('CLASSIFIER_PYTHON', 'C:\\llm\\venv\\Scripts\\python.exe');
+   ```
+
+4. Open **Settings > Tag classifier** and click **Train**. The first run downloads the SigLIP vision model once. A tag needs
+   50 tagged videos with previews (or marked frames in 20) to be learned.
+
+### Using it
+
+1. Generate previews for your videos, then open one.
+2. Click **Suggest tags (AI)**, tick what is right and **Save**. **Try again** looks for other likely tags.
+3. To teach the classifier, use **Mark frames** in the preview grid, then **Retrain** in Settings.
+4. **Stop model** frees the video memory.
+
+If something fails, look at `storage/ai.log` (language model) or `train.log` / `predict.log` in `storage/classifier/`.
+Suggestions can be wrong; check them before saving. They are meant for describing content, not for identifying people.
+
 ## Video length filter
 
 The filter bar's video length list: Under 5 min, 5-10, 10-20, 20-30, 30-60, 1 hour or more, or **Custom...** (from / to in minutes).

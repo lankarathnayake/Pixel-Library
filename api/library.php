@@ -99,6 +99,9 @@ api_run(function () {
 			}
 			return ['run' => VideoThumbs::run($seconds)] + thumbs_status();
 
+		case 'thumbs_more':
+			set_time_limit(0);
+			return ['thumbs' => VideoThumbs::more((int) ($in['id'] ?? 0))];
 		case 'thumbs_queue':
 			// Put the given videos in the queue: failed ones, plus finished ones when force = regenerate.
 			return ['queued' => VideoThumbs::queue(thumbs_ids($in['ids'] ?? []), !empty($in['force']))] + thumbs_status();

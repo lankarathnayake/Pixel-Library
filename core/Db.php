@@ -19,7 +19,7 @@
 class Db {
 
 	/** Version of db/schema.sqlite.sql (its last line sets PRAGMA user_version to the same number). */
-	public const SCHEMA_VERSION = 26;
+	public const SCHEMA_VERSION = 27;
 
 	private static ?PDO $pdo = null;
 
@@ -85,6 +85,11 @@ class Db {
 			if ($version === 0 && $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'media'")->fetchColumn() == 0) {
 				$pdo->exec((string) file_get_contents(__DIR__ . '/../db/schema.sqlite.sql'));
 				return;
+			}
+			// New files once came out labelled version 20 although they were complete up to 26; upgrading those fails.
+			if ($pdo->query("SELECT COUNT(*) FROM pragma_table_info('convert_job') WHERE name = 'original_facts_until'")->fetchColumn() > 0 && $version < 26) {
+				$pdo->exec('PRAGMA user_version = 26');
+				$version = 26;
 			}
 			$files = glob(__DIR__ . '/../db/migrations/sqlite/*.sql') ?: [];
 			sort($files);

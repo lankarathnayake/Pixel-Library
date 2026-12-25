@@ -13,6 +13,7 @@ if (PHP_SAPI !== 'cli') {
 // SQLite (a throw-away temp file) by default; TEST_DRIVER=mysql runs the same tests on MySQL (database pixel_library_test).
 define('DB_DRIVER', getenv('TEST_DRIVER') === 'mysql' ? 'mysql' : 'sqlite');
 define('DB_NAME', 'pixel_library_test');
+define('CLASSIFIER_DIR', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'pixel-library-test-classifier-' . bin2hex(random_bytes(3)));
 if (getenv('TEST_DRIVER') === 'mysql') { // credentials of a MySQL user that may create databases (default: local root without a password)
 	define('DB_HOST', getenv('TEST_MYSQL_HOST') ?: 'localhost');
 	define('DB_USER', getenv('TEST_MYSQL_USER') ?: 'root');
@@ -1543,6 +1544,22 @@ if (ImageThumbs::available()) {
 	check(Taxonomy::info4Tags()[$tagged] === [$i4b] && Taxonomy::profileTags()[$tagged] === [$i4], 'info IV: a tag moves to and from the other kinds');
 	$cardRow = array_values(array_filter(array_merge(...array_column(Taxonomy::tree(), 'terms')), fn($t) => $t['id'] === $tagged))[0];
 	check($cardRow['info4'] === [$i4b], 'info IV: listed on the tag in the tree');
+	$t1 = Taxonomy::ensureTerm($cat, 'many1');
+	$t2 = Taxonomy::ensureTerm($cat, 'many2');
+	$keep = Taxonomy::ensureTerm($cat, 'manykeep');
+	Taxonomy::setBindings($t2, [$keep]);
+	Taxonomy::assign([$mid], [$t1]);
+	$r = Taxonomy::addLinkToMany('bound', $i4, [$t1, $t2, $i4]);
+	check($r['added'] === 2 && $r['already'] === 0 && $r['files'] === 1 && Taxonomy::bindings()[$t1] === [$i4] && Taxonomy::bindings()[$t2] === [$i4, $keep] && in_array($i4, $onFile(), true), 'add to many: the tag is added to every chosen card, what they had is kept, files with it follow');
+	$r = Taxonomy::addLinkToMany('bound', $i4, [$t1, $t2]);
+	check($r['added'] === 0 && $r['already'] === 2, 'add to many: cards that already have it are counted, not doubled');
+	Taxonomy::addLinkToMany('profile', $i4, [$t1]);
+	check(Taxonomy::profileTags()[$t1] === [$i4], 'add to many: works for the other kinds too');
+	check(throwsApi(fn() => Taxonomy::addLinkToMany('x', $i4, [$t1])) && throwsApi(fn() => Taxonomy::addLinkToMany('bound', $i4, [$i4])) && throwsApi(fn() => Taxonomy::addLinkToMany('bound', $i4, [999999])), 'add to many: unknown kind, only itself and a missing tag are refused');
+	Taxonomy::unassign([$mid], [$t1, $i4]);
+	Taxonomy::setBindings($t1, []);
+	Taxonomy::setBindings($t2, []);
+	Taxonomy::setProfileTags($t1, []);
 	Taxonomy::setProfileTags($tagged, []);
 	Taxonomy::deleteTerm($i4b);
 	check(Taxonomy::info4Tags() === [], 'info IV: deleting a tag removes the links to it');
@@ -1564,6 +1581,76 @@ if (ImageThumbs::available()) {
 	Taxonomy::setLabels('', '', '', '');
 	check(Taxonomy::labels() === Taxonomy::DEFAULT_LABELS, 'labels: empty names go back to the defaults');
 	Taxonomy::deleteCategory($cat);
+}
+
+// ---- tag suggestions ----
+check(TagSuggester::match("beach, #Sunset.\nunicorn, BEACH", ['Beach', 'Sunset', 'Snow']) === ['Beach', 'Sunset'], 'ai: only existing tags are kept, spelled as stored, once each');
+check(TagSuggester::match('NONE', ['Beach']) === [], 'ai: NONE gives no tags');
+check(TagSuggester::without(['Beach', 'Sunset', 'Snow'], ['sunset', 5, 'Dog']) === ['Beach', 'Snow'], 'ai: rejected tags are not offered again');
+
+// ---- a new SQLite file opens again ----
+if (DB_DRIVER === 'sqlite') {
+	$upgrade = new ReflectionMethod(Db::class, 'upgradeSqlite');
+	$fresh = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+	$fresh->sqliteCreateCollation('UNICODE_CI', 'strcasecmp');
+	$upgrade->invoke(null, $fresh);
+	check((int) $fresh->query('PRAGMA user_version')->fetchColumn() === Db::SCHEMA_VERSION, 'schema: a new file is labelled with the current version');
+	foreach ([20, 24] as $stuck) {
+		$fresh->exec("PRAGMA user_version = $stuck");
+		$upgrade->invoke(null, $fresh);
+		check((int) $fresh->query('PRAGMA user_version')->fetchColumn() === Db::SCHEMA_VERSION, "schema: a new file stuck at version $stuck is repaired");
+	}
+}
+
+// ---- more previews ----
+check(count(VideoThumbs::plan(600, 30)) === 30 && count(VideoThumbs::plan(600)) === 8, 'thumbs: a remake can ask for more frames');
+check(throwsApi(fn() => VideoThumbs::more(999999)), 'thumbs: more previews of an unknown video is refused');
+
+// ---- marked frames ----
+{
+	$mid = (int) Db::pdo()->query('SELECT MIN(id) FROM media')->fetchColumn();
+	Db::pdo()->prepare('DELETE FROM media_thumb WHERE media_id = ?')->execute([$mid]);
+	foreach ([2.5, 7.5] as $i => $t) {
+		Db::pdo()->prepare('INSERT INTO media_thumb (media_id, idx, time_sec, file) VALUES (?, ?, ?, ?)')->execute([$mid, $i, $t, "$i.jpg"]);
+	}
+	$c = Taxonomy::addCategory('Marks test');
+	$cid = is_array($c) ? (int) $c['id'] : (int) $c;
+	Taxonomy::assignNamed([$mid], [$cid => ['Kite', 'Kites']]);
+	$ids = array_column(Db::pdo()->query("SELECT id, name FROM term WHERE name IN ('Kite', 'Kites')")->fetchAll(), 'id', 'name');
+	FrameTags::add($mid, (int) $ids['Kite'], [7.5, 99]);
+	FrameTags::add($mid, (int) $ids['Kite'], [7.5]);
+	FrameTags::add($mid, (int) $ids['Kites'], [2.5, 7.5]);
+	check(count(FrameTags::forMedia($mid)) === 3, 'marks: only real preview times are kept, once each');
+	check(throwsApi(fn() => FrameTags::add($mid, (int) $ids['Kite'], [99])), 'marks: nothing ticked is refused');
+	Taxonomy::mergeTerms((int) $ids['Kite'], [(int) $ids['Kites']]);
+	$left = FrameTags::forMedia($mid);
+	check(count($left) === 2 && array_unique(array_column($left, 'name')) === ['Kite'], 'marks: merging tags moves them without doubles');
+	FrameTags::remove($mid, (int) $ids['Kite'], 2.5);
+	check(count(FrameTags::forMedia($mid)) === 1, 'marks: one can be removed');
+	Taxonomy::unassign([$mid], [(int) $ids['Kite']]);
+	check(FrameTags::forMedia($mid) === [], 'marks: taking the tag off the video drops them');
+	Taxonomy::deleteCategory($cid);
+}
+
+// ---- model locations ----
+$fake = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'pl-ai-' . bin2hex(random_bytes(3));
+mkdir($fake);
+foreach (['llama-server.exe', 'other.exe', 'm.gguf'] as $f) {
+	touch("$fake/$f");
+}
+check(throwsApi(fn() => TagSuggester::saveLocations(['server' => "$fake/other.exe"])), 'ai: only llama-server can be set as the server');
+check(throwsApi(fn() => TagSuggester::saveLocations(['model' => "$fake/other.exe"])), 'ai: a model must be a .gguf file');
+check(throwsApi(fn() => TagSuggester::saveLocations(['server' => '//host/share/llama-server.exe'])), 'ai: network paths are refused');
+TagSuggester::saveLocations(['server' => "\"$fake/llama-server.exe\"", 'model' => "$fake/m.gguf", 'mmproj' => "$fake/m.gguf"]);
+check(TagSuggester::enabled() && TagSuggester::path('server') === "$fake/llama-server.exe", 'ai: saved locations turn suggestions on');
+TagSuggester::saveLocations([]);
+check(TagSuggester::path('server') === AI_SERVER, 'ai: empty boxes go back to the config file');
+rrmdir($fake);
+
+// ---- classifier ----
+check(Classifier::available() === (CLASSIFIER_PYTHON !== '' && is_file(CLASSIFIER_PYTHON) && DB_DRIVER === 'sqlite'), 'classifier: off unless a Python is configured');
+if (!Classifier::trained()) {
+	check(throwsApi(fn() => Classifier::suggest(1)), 'classifier: suggesting before training is refused');
 }
 
 // ---- cleanup ----
