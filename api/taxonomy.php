@@ -4,7 +4,7 @@
  * POST api/taxonomy.php    {action: category_add | category_rename | category_delete |
  *                                   term_add | term_rename | term_delete | term_move {ids, category_id, merge_conflicts?} |
  *                                   term_merge {target_id, source_ids} |
- *                                   term_bind {id, bound_ids} | labels {bound, profile} (display names) |
+ *                                   link_add_many {kind, tag_id, term_ids} (add one tag to several cards) | term_bind {id, bound_ids} | labels {bound, profile} (display names) |
  *                                   assign | assign_named | unassign}
  */
 require_once __DIR__ . '/../common/bootstrap.php';
@@ -44,6 +44,8 @@ api_run(function () {
 		case 'filter_categories':
 			Taxonomy::setFilterCategories((string) ($in['filter'] ?? ''), (array) ($in['category_ids'] ?? []));
 			return [];
+		case 'link_add_many':
+			return Taxonomy::addLinkToMany((string) ($in['kind'] ?? ''), (int) ($in['tag_id'] ?? 0), array_map('intval', (array) ($in['term_ids'] ?? [])));
 		case 'move_link':
 			return Taxonomy::moveLink((int) ($in['id'] ?? 0), (int) ($in['tag_id'] ?? 0), (string) ($in['from'] ?? ''), (string) ($in['to'] ?? ''));
 		case 'move_all_links':

@@ -45,6 +45,8 @@
 		drive: 'M3 13h18v7H3zM3 13l3-9h12l3 9M7 16.5h0',
 		open: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
 		arrow: 'M4 12h16M13 5l7 7-7 7',
+		text: 'M5 6V4h14v2M12 4v16M9 20h6',
+		textOff: 'M5 6V4h14v2M12 4v16M9 20h6M3 21L21 3',
 	};
 
 	// first match wins
@@ -61,7 +63,7 @@
 		[/^(select all( shown)?|tick all)$/i, 'tickAll'], [/^(clear|none)$/i, 'untick'], [/^clear filters$/i, 'filterOff'], [/^exclude all$/i, 'excludeAll'], [/^exclude none$/i, 'excludeNone'],
 		[/^auto tag( these)?$/i, 'wand'], [/^custom fields$/i, 'fields'], [/^(load more|show more groups)$/i, 'more'],
 		[/^(re)?generate previews$/i, 'film'], [/^folders \/ rescan$/i, 'folder'], [/^go to last watched$/i, 'clock'], [/^display$/i, 'sliders'],
-		[/^↑ up$/i, 'up'], [/^drives$/i, 'drive'], [/^open$/i, 'open'], [/^go$/i, 'arrow'],
+		[/^↑ up$/i, 'up'], [/^drives$/i, 'drive'], [/^open$/i, 'open'], [/^go$/i, 'arrow'], [/^hide text$/i, 'textOff'], [/^show text$/i, 'text'],
 	];
 	const NS = 'http://www.w3.org/2000/svg';
 	const SELECTOR = 'button.btn, a.btn';

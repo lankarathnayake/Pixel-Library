@@ -167,6 +167,20 @@
 			}, 'profile');
 		});
 
+		// ---- this tag added to other tags: pick the tags, and which kind of link it becomes on each ----
+		const addToBtn = button('Choose tags...', async () => {
+			categories = (await api(TAX)).categories;
+			openAddTo(categories, tag, id, async () => {
+				categories = (await api(TAX)).categories;
+				bind.textContent = bindLabel();
+				cornerBtn.textContent = cornerLabel();
+				info4Btn.textContent = info4Label();
+				info5Btn.textContent = info5Label();
+				profileBtn.textContent = profileLabel();
+				await hooks.changed();
+			});
+		});
+
 		// ---- move / merge: what has been typed is saved first, so neither loses it ----
 		const others = categories.filter((c) => c.id !== tag.category_id);
 		const destination = el('select', {}, ...others.map((c) => el('option', { value: c.id }, c.name)));
@@ -222,10 +236,63 @@
 			el('div', { className: 'f-row' }, el('span', {}, BA.labels.info4), el('div', { className: 'f-inline' }, info4Btn)),
 			el('div', { className: 'f-row' }, el('span', {}, BA.labels.info5), el('div', { className: 'f-inline' }, info5Btn)),
 			el('div', { className: 'f-row' }, el('span', {}, BA.labels.profile), el('div', { className: 'f-inline' }, profileBtn)),
+			el('div', { className: 'f-row' }, el('span', {}, 'Add this tag to'), el('div', { className: 'f-inline' }, addToBtn)),
 			el('div', { className: 'f-row' }, el('span', {}, 'Move to'), el('div', { className: 'f-inline' }, destination, moveButton)),
 			el('div', { className: 'f-row' }, el('span', {}, 'Merge into'), el('div', { className: 'f-inline' }, target, mergeButton)),
 			el('div', { className: 'f-row' }, el('span', {}, 'Files'), el('a', { href: 'index.php?term=' + id }, 'Show the ' + plural(tag.files, 'file') + ' in the library')),
 			el('div', { className: 'f-row' }, el('span', {}), el('div', { className: 'f-inline' }, remove)));
+	}
+
+	/** Adds one tag to the cards of several other tags, as the chosen kind of link (Tag info I, II, IV, V or III). */
+	function openAddTo(categories, tag, tagId, onSaved) {
+		const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+		const kinds = ['bound', 'corner', 'info4', 'info5', 'profile'];
+		const kind = el('select', {}, ...kinds.map((k) => el('option', { value: k }, BA.labels[k])));
+		const picked = new Set();
+		const search = el('input', { type: 'search', placeholder: 'Search tags...', autocomplete: 'off', oninput: () => draw() });
+		const list = el('div', { className: 'dialog-scroll bind-list' });
+		const count = el('span', { className: 'muted small' });
+		const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+		const onKey = (e) => { if (e.key === 'Escape') close(); };
+		const sync = () => { count.textContent = picked.size ? picked.size + ' chosen' : 'None chosen'; save.disabled = !picked.size; };
+
+		function draw() {
+			const q = search.value.trim().toLowerCase();
+			list.replaceChildren(...categories.map((c) => {
+				const terms = c.terms.filter((t) => t.id !== tagId && t.name.toLowerCase().includes(q)).sort(byName);
+				if (!terms.length) return null;
+				return el('div', {}, el('h4', {}, c.name), ...terms.map((t) => el('label', { className: 'merge-opt' },
+					el('input', { type: 'checkbox', checked: picked.has(t.id), onchange: (e) => { e.target.checked ? picked.add(t.id) : picked.delete(t.id); sync(); } }),
+					el('span', { className: 'merge-name' }, t.name))));
+			}).filter(Boolean));
+		}
+
+		const save = el('button', {
+			className: 'btn primary', type: 'button',
+			onclick: (e) => withLoading(e.currentTarget, async () => {
+				try {
+					const r = await api(TAX, { action: 'link_add_many', kind: kind.value, tag_id: tagId, term_ids: [...picked] });
+					close();
+					await onSaved();
+					toast('Added "' + tag.name + '" as ' + BA.labels[kind.value] + ' to ' + plural(r.added, 'tag') + '.'
+						+ (r.already ? ' ' + plural(r.already, 'tag') + ' already had it.' : '')
+						+ (r.files ? ' It was also added to ' + plural(r.files, 'file') + '.' : ''));
+				} catch (err) { toast(err.message, true); }
+			}),
+		}, 'Add');
+
+		const overlay = el('div', { className: 'modal picker', onclick: (e) => { if (e.target === overlay) close(); } },
+			el('div', { className: 'dialog merge-dialog bind-dialog' },
+				el('div', { className: 'dialog-head' }, el('h2', {}, 'Add "' + tag.name + '" to other tags'), el('button', { className: 'close-x', type: 'button', 'aria-label': 'Close', onclick: close }, '\u00d7')),
+				el('p', { className: 'hint' }, 'Tick the tags that should get "' + tag.name + '" on their card. What they already have is kept. For the kinds that add to files, files that already have a ticked tag get "' + tag.name + '" too.'),
+				el('div', { className: 'f-row' }, el('span', {}, 'As'), el('div', { className: 'f-inline' }, kind)),
+				search, list,
+				el('div', { className: 'dialog-foot' }, count, el('button', { className: 'btn', type: 'button', onclick: close }, 'Cancel'), save)));
+		document.body.append(overlay);
+		document.addEventListener('keydown', onKey);
+		draw();
+		sync();
+		search.focus();
 	}
 
 	BA.tagEditor = open;

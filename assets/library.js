@@ -563,6 +563,33 @@
 		}
 	}
 
+	/**
+	 * Re-reads the rows now on screen after an edit, delete or tag change, without jumping: same scroll position, same
+	 * selection. `gone` are ids that were just removed, so they leave the selection. Use loadItems() for a new search.
+	 */
+	async function refreshInPlace(gone) {
+		(gone || []).forEach((id) => state.selected.delete(id));
+		if (!state.els.length) return loadItems();
+		const req = ++state.req;
+		const anchor = captureAnchor();
+		try {
+			const d = await fetchRange(state.start, Math.max(state.items.length, settings.pageSize));
+			if (req !== state.req) return;
+			if (!d.items.length) return loadItems();
+			const still = new Set(d.items.map((x) => x.id));
+			state.items.forEach((x) => { if (!still.has(x.id)) state.selected.delete(x.id); }); // rows that no longer match leave the selection
+			state.total = d.total;
+			state.items = d.items;
+			buildDom();
+			restoreAnchor(anchor);
+			renderStatus();
+			updateBulk();
+			afterRender();
+		} catch (e) {
+			if (req === state.req) toast(e.message, true);
+		}
+	}
+
 	/** Scrolled down to the end of the window: load the next rows below, drop rows from the top if over the limit. */
 	async function loadMore() {
 		if (state.winBusy || state.start + state.items.length >= state.total) return;
@@ -1134,7 +1161,7 @@
 				+ (missing.length ? ' Not found: ' + missing.join(', ') + '.' : ''), missing.length > 0);
 			$('bulk-term').value = '';
 			await loadTaxonomy();
-			if (state.untagged || state.favorite || state.terms.size || state.notTerms.size) loadItems(true); // results may have changed
+			if (state.untagged || state.favorite || state.terms.size || state.notTerms.size) refreshInPlace(); // results may have changed
 		} catch (e) { toast(e.message, true); }
 	}
 
@@ -1145,7 +1172,7 @@
 			try {
 				await api(LIB, { action: 'remove', ids });
 				toast('Removed ' + ids.length + ' from the library.');
-				await Promise.all([loadItems(true), loadTaxonomy(), loadGenStats()]);
+				await Promise.all([refreshInPlace(ids), loadTaxonomy(), loadGenStats()]);
 				return true;
 			} catch (e) { toast(e.message, true); return false; }
 		});
@@ -1202,7 +1229,7 @@
 			toast(msg, f > 0);
 			if (viewerOpen && !$('viewer').hidden) (r.deleted || r.already_gone) ? closeViewer() : showViewer();
 			// the dialog closes now; the grid refreshes behind it (not awaited: nothing more to confirm)
-			Promise.all([loadItems(true), loadTaxonomy(), loadGenStats()]).catch(() => {});
+			Promise.all([refreshInPlace(items.map((i) => i.id)), loadTaxonomy(), loadGenStats()]).catch(() => {});
 		});
 	}
 
@@ -1225,7 +1252,7 @@
 		document.body.classList.remove('noscroll');
 		const tile = state.els[state.view - state.start];
 		state.view = -1;
-		if (state.dirty && (state.untagged || state.favorite || state.terms.size || state.notTerms.size)) loadItems(true);
+		if (state.dirty && (state.untagged || state.favorite || state.terms.size || state.notTerms.size)) refreshInPlace();
 		else if (tile && tile.isConnected) { // the viewer may have moved the window: bring the last-viewed tile back into view
 			const r = tile.getBoundingClientRect();
 			if (r.top < topbarHeight() || r.bottom > window.innerHeight) {
@@ -1293,6 +1320,85 @@
 	}
 
 	/** The <video> of the viewer, set up from the player settings (Settings page): volume, mute, speed, autoplay, play-next. */
+	/** A video's preview frames, shown before it plays. Clicking one plays from that moment. */
+	function previewGrid(item, play) {
+		const more = el('button', {
+			className: 'btn small', type: 'button', disabled: item.thumbs.length >= 30 || !(gen.stats && gen.stats.ffmpeg),
+			onclick: (e) => withLoading(e.currentTarget, async () => {
+				try {
+					await api(LIB, { action: 'thumbs_more', id: item.id });
+					await refreshFinished(new Set([item.id]));
+					if (viewItem() && viewItem().id === item.id && !$('viewer').hidden) showViewer();
+				} catch (err) { toast(err.message, true); }
+			}),
+		}, 'More previews');
+		// ---- marking: tick frames, choose a tag; the marks are kept by time, shown on the nearest preview ----
+		const MARKS = 'api/frame_tags.php';
+		const wanted = $('viewer').dataset.ai || 'tags';
+		const category = state.categories.find((c) => c.name.toLowerCase() === wanted);
+		const ticked = new Set();
+		let marking = false;
+		let marks = [];
+		const rows = item.thumbs.map(() => el('div', { className: 'v-marks' }));
+		const shots = item.thumbs.map((time, i) => el('button', {
+			type: 'button', className: 'v-shot', title: 'Play from ' + formatDuration(time),
+			onclick: (e) => {
+				if (!marking) return play(time);
+				if (ticked.has(i)) ticked.delete(i); else ticked.add(i);
+				e.currentTarget.classList.toggle('on', ticked.has(i));
+				draw();
+			},
+		}, el('img', { src: thumbUrl(item.id, i), alt: '' }), el('span', {}, formatDuration(time))));
+		const select = el('select', { title: 'Tag shown in the ticked frames' },
+			el('option', { value: '' }, 'Choose a tag...'),
+			...(category ? [...category.terms].sort(byName) : []).map((t) => el('option', { value: t.id }, t.name)));
+		const add = el('button', { className: 'btn small primary', type: 'button' }, 'Mark ticked frames');
+		const tools = el('span', { className: 'v-mark-tools', hidden: true }, select, add);
+		const toggle = el('button', { className: 'btn small', type: 'button' }, 'Mark frames');
+
+		function draw() {
+			add.disabled = !ticked.size || !select.value;
+			for (const row of rows) row.replaceChildren();
+			for (const m of marks) {
+				let near = 0;
+				item.thumbs.forEach((t, i) => { if (Math.abs(t - m.time) < Math.abs(item.thumbs[near] - m.time)) near = i; });
+				rows[near].append(el('span', { className: 'chip' }, m.name, marking ? el('button', {
+					type: 'button', title: 'Remove this mark (the tag stays on the video)', onclick: () => send({ action: 'remove', term_id: m.term_id, time: m.time }),
+				}, '×') : null));
+			}
+		}
+		async function send(body) {
+			try {
+				marks = (await api(MARKS, { ...body, media_id: item.id })).marks;
+				draw();
+				return true;
+			} catch (e) { toast(e.message, true); return false; }
+		}
+		select.addEventListener('change', draw);
+		add.addEventListener('click', () => withLoading(add, async () => {
+			if (!await send({ action: 'add', term_id: Number(select.value), times: [...ticked].map((i) => item.thumbs[i]) })) return;
+			ticked.clear();
+			shots.forEach((s) => s.classList.remove('on'));
+			state.dirty = true;
+			if (viewItem() && viewItem().id === item.id) renderPanel(item.id); // the tag is now on the video
+		}).finally(draw));
+		toggle.addEventListener('click', () => {
+			marking = !marking;
+			toggle.textContent = marking ? 'Done marking' : 'Mark frames';
+			tools.hidden = !marking;
+			ticked.clear();
+			shots.forEach((s, i) => { s.classList.remove('on'); s.title = marking ? 'Tick this frame' : 'Play from ' + formatDuration(item.thumbs[i]); });
+			draw();
+		});
+		api(MARKS + '?media_id=' + item.id).then((d) => { marks = d.marks; draw(); }).catch((e) => toast(e.message, true));
+
+		return el('div', { className: 'v-grid' },
+			el('div', { className: 'v-grid-bar' },
+				el('button', { className: 'btn small primary', type: 'button', onclick: () => play(0) }, 'Play video'),
+				more, toggle, tools, el('span', { className: 'muted small' }, item.thumbs.length + ' previews')),
+			el('div', { className: 'v-frames' }, ...shots.map((shot, i) => el('div', {}, shot, rows[i]))));
+	}
+
 	function playerVideo(item) {
 		const ps = BA.player.get();
 		const v = el('video', { src: 'api/file.php?id=' + item.id, controls: true, autoplay: ps.autoplay, playsInline: true });
@@ -1305,7 +1411,7 @@
 		v.addEventListener('ratechange', () => { if (BA.player.get().remember) BA.player.save({ speed: v.playbackRate }); });
 		// the browser cannot decode this file: say so, and offer a playable copy (or the player installed on this PC)
 		v.addEventListener('error', () => v.replaceWith(unplayable(item)));
-		v.addEventListener('ended', () => { if (BA.player.get().autoNext && state.view >= 0 && state.view < state.total - 1) stepViewer(1); });
+		v.addEventListener('ended', () => { if (BA.player.get().autoNext && state.view >= 0 && state.view < state.total - 1) stepViewer(1, true); });
 		return v;
 	}
 
@@ -1317,16 +1423,16 @@
 		stage.replaceChildren();
 	}
 
-	async function stepViewer(delta) {
+	async function stepViewer(delta, playNow) {
 		const next = state.view + delta;
 		if (next < 0 || next >= state.total) return;
 		if (next >= state.start + state.items.length) await loadMore(); // walked off the end of the window: slide it
 		else if (next < state.start) await loadPrev();
 		if (!state.items[next - state.start]) return; // (a load was already in flight: press again)
 		state.view = next;
-		showViewer();
+		showViewer(playNow);
 	}
-	function showViewer() {
+	function showViewer(playNow) {
 		const item = viewItem();
 		if (!item) return closeViewer();
 		state.lastId = item.id; // whatever the viewer shows last is the "last watched" file
@@ -1336,9 +1442,17 @@
 		let media;
 		if (item.is_missing) media = missing();
 		else if (item.type === 'image') media = el('img', { src: 'api/file.php?id=' + item.id, alt: item.name, onerror: (e) => e.target.replaceWith(missing()) });
-		else media = playerVideo(item);
+		else if (item.thumbs.length && playNow !== true) {
+			media = previewGrid(item, (at) => {
+				stopStage();
+				const v = playerVideo(item);
+				v.autoplay = true;
+				v.addEventListener('loadedmetadata', () => { v.currentTime = at; }, { once: true });
+				$('v-stage').append(v);
+			});
+		} else media = playerVideo(item);
 		$('v-stage').append(media);
-		if (!item.is_missing) { // spinner until the image / first video frame has arrived (big videos take a moment)
+		if (!item.is_missing && media.tagName !== 'DIV') { // spinner until the image / first video frame has arrived (big videos take a moment)
 			const stage = $('v-stage');
 			const loaded = () => stage.classList.remove('loading');
 			stage.classList.add('loading');
@@ -1390,7 +1504,8 @@
 					},
 				}, '×'));
 		};
-		const sections = state.categories.map((cat) => tagField(cat, id, () => terms, refresh, chipBoxes));
+		const sections = state.categories.map((cat) => tagField(cat, id, () => terms, refresh, chipBoxes,
+			listItem.type === 'video' && listItem.thumbs.length && cat.name.toLowerCase() === $('viewer').dataset.ai ? (box) => suggestButton(id, box) : null));
 		sections.push(keywordField(id, d.keywords));
 		drawChips();
 
@@ -1679,12 +1794,12 @@
 	const SUGGEST_MAX = 8;
 
 	/** A category's box: names are its tags. */
-	function tagField(cat, id, fileTerms, refresh, chipBoxes) {
+	function tagField(cat, id, fileTerms, refresh, chipBoxes, extra) {
 		const current = () => state.categories.find((c) => c.id === cat.id) || cat; // the tag list is reloaded after a save
 		const chips = el('div', { className: 'chips' });
 		chipBoxes.set(cat.id, chips);
 		return waitingField({
-			key: id + ':' + cat.id, title: cat.name, noun: 'tag', chips, dataset: { cat: cat.id },
+			key: id + ':' + cat.id, title: cat.name, noun: 'tag', chips, dataset: { cat: cat.id }, extra,
 			onFile: (lower) => fileTerms().some((t) => t.category_id === cat.id && t.name.toLowerCase() === lower),
 			known: (lower) => current().terms.find((t) => t.name.toLowerCase() === lower),
 			markNew: true,
@@ -1697,6 +1812,60 @@
 				await refresh();
 			},
 		});
+	}
+
+	const aiSuggested = new Map(); // file id -> lower-case names the model has proposed (until the page is reloaded)
+
+	/**
+	 * Asks the local model about the video's preview frames; what it finds is only listed as waiting. Asking again drops
+	 * the unticked ones and looks for tags it has not proposed yet.
+	 */
+	function suggestButton(id, box) {
+		const label = () => (aiSuggested.has(id) ? 'Try again (AI)' : 'Suggest tags (AI)');
+		const button = el('button', { className: 'btn small ai-suggest', type: 'button' }, label());
+		button.addEventListener('click', () => withLoading(button, async () => {
+			const seen = aiSuggested.get(id) || new Set();
+			const again = seen.size > 0;
+			const rejected = [...seen].filter((name) => !box.onFile(name) && !(box.waiting.get(name) || {}).on);
+			for (const name of rejected) box.waiting.delete(name);
+			box.draw();
+			try {
+				// your own classifier first (first click only); Qwen then covers the tags it has not learned
+				let skip = [];
+				if (!again && $('viewer').dataset.classifier) {
+					const c = await api('api/classifier.php', { action: 'suggest', media_id: id });
+					skip = c.covered;
+					aiSuggested.set(id, seen);
+					for (const s of c.names) {
+						seen.add(s.name.toLowerCase());
+						box.queue(s.name, s.likely, { text: s.sure + '%', tip: 'From your classifier, strongest in the frame at ' + formatDuration(s.time) });
+					}
+					if (!$('viewer').dataset.qwen) {
+						if (!c.names.length) toast('No matching tags found.');
+						return;
+					}
+				}
+				for (let tries = 0; tries < 120 && button.isConnected; tries++) {
+					const r = await api('api/suggest_tags.php', { media_id: id, rejected: [...seen, ...skip], again });
+					if (r.state === 'done') {
+						aiSuggested.set(id, seen);
+						for (const name of r.names) seen.add(name.toLowerCase());
+						// second guesses, and Qwen's picks beside the classifier's, start unticked
+						for (const name of r.names) box.queue(name, !again && !$('viewer').dataset.classifier, { text: 'Qwen', tip: 'From Qwen' });
+						if (!r.names.length) toast(again ? 'No other matching tags found.' : 'No other tags found by Qwen.');
+						return;
+					}
+					if (!tries) toast('Loading the model - the first time can take a few minutes.');
+					await new Promise((resolve) => setTimeout(resolve, 5000));
+				}
+				if (button.isConnected) toast('The model did not start. See storage/ai.log.', true);
+			} catch (e) { toast(e.message, true); }
+		}).finally(() => { button.textContent = label(); }));
+		const stop = el('button', { className: 'btn small', type: 'button', title: 'Unload the model and free the video memory' }, 'Stop model');
+		stop.addEventListener('click', () => withLoading(stop, async () => {
+			try { await api('api/ai_model.php', { action: 'stop' }); toast('Model stopped.'); } catch (e) { toast(e.message, true); }
+		}));
+		return el('div', { className: 'ai-actions' }, button, $('viewer').dataset.qwen ? stop : null);
 	}
 
 	/** The file's keywords: the same box, with its names looked up on the server. */
@@ -1742,9 +1911,11 @@
 		function draw() {
 			list.replaceChildren(...[...waiting].map(([lower, w]) => {
 				const isNew = field.markNew && !field.known(lower);
-				return el('label', { className: 'chip pick' + (w.on ? '' : ' off'), title: w.on ? 'Will be saved - untick to leave it out' : 'Will not be saved' },
+				const tip = w.on ? 'Will be saved - untick to leave it out' : 'Will not be saved';
+				return el('label', { className: 'chip pick' + (w.on ? '' : ' off'), title: w.about ? w.about.tip + '. ' + tip : tip },
 					el('input', { type: 'checkbox', checked: w.on, onchange: (e) => { w.on = e.target.checked; draw(); } }),
-					w.name, isNew ? el('span', { className: 'muted small' }, 'new') : null);
+					w.name, isNew ? el('span', { className: 'muted small' }, 'new') : null,
+					w.about ? el('span', { className: 'muted small' }, w.about.text) : null);
 			}));
 			const n = [...waiting.values()].filter((w) => w.on).length;
 			list.hidden = actions.hidden = !waiting.size;
@@ -1752,12 +1923,12 @@
 			save.disabled = !n;
 		}
 
-		function queue(text) {
+		function queue(text, on = true, about = null) {
 			for (const name of text.split(',').map((s) => s.trim()).filter(Boolean)) {
 				const lower = name.toLowerCase();
 				if (onFile(lower) || waiting.has(lower)) continue;
 				const known = field.known(lower);
-				waiting.set(lower, { name: known ? known.name : name, on: true });
+				waiting.set(lower, { name: known ? known.name : name, on, about });
 			}
 			draw();
 		}
@@ -1832,7 +2003,7 @@
 		discard.addEventListener('click', () => { input.value = ''; hide(); waiting.clear(); draw(); });
 
 		draw();
-		return el('div', { className: 'v-cat' }, el('h4', {}, field.title), chips, el('div', { className: 'suggest-wrap' }, input, menu), list, actions);
+		return el('div', { className: 'v-cat' }, el('h4', {}, field.title), chips, el('div', { className: 'suggest-wrap' }, input, menu), field.extra ? field.extra({ queue, waiting, draw, onFile }) : null, list, actions);
 	}
 
 	// ---------------------------------------------------------------- playlists (add files to one)
@@ -1925,6 +2096,14 @@
 		window.addEventListener('scroll', onScroll, { passive: true });
 		window.addEventListener('resize', debounce(realign, 150));
 
+		const TEXT_KEY = 'browser-app.cardtext';
+		const showText = (on) => {
+			$('grid').classList.toggle('no-text', !on);
+			$('btn-text').textContent = on ? 'Hide text' : 'Show text';
+			try { localStorage.setItem(TEXT_KEY, on ? '1' : '0'); } catch (e) { /* not persisted, still applied */ }
+		};
+		showText((() => { try { return localStorage.getItem(TEXT_KEY) !== '0'; } catch (e) { return true; } })());
+		$('btn-text').addEventListener('click', () => showText($('grid').classList.contains('no-text')));
 		$('btn-settings').addEventListener('click', openSettings);
 		$('set-close').addEventListener('click', closeSettings);
 		$('set-cancel').addEventListener('click', closeSettings);
